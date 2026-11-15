@@ -95,7 +95,9 @@ class CardIndex:
         now = utcnow()
         # Ordered by next_review so duplicate cards resolve to the most overdue one.
         rows = db.execute(
-            select(Card.id, Card.word, Card.next_review, Card.forms, Card.phrase_forms).order_by(Card.next_review, Card.id)
+            select(Card.id, Card.word, Card.next_review, Card.forms, Card.phrase_forms)
+            .where(Card.kind.is_(None))  # grammar drills aren't vocabulary
+            .order_by(Card.next_review, Card.id)
         )
         for card_id, word, next_review, forms, phrase_forms in rows:
             match = (card_id, word, next_review <= now)

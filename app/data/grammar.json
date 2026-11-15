@@ -1,0 +1,79 @@
+[
+  {
+    "id": "present-etre-avoir",
+    "title": "Présent: être & avoir",
+    "tense": "present",
+    "verbs": ["être", "avoir"],
+    "rule": "The two most important verbs, both irregular. être (to be): je suis, tu es, il est, nous sommes, vous êtes, ils sont. avoir (to have): j'ai, tu as, il a, nous avons, vous avez, ils ont. Both are also the helpers for the passé composé."
+  },
+  {
+    "id": "present-er",
+    "title": "Présent: regular -er verbs",
+    "tense": "present",
+    "verbs": ["parler", "aimer", "habiter", "travailler", "regarder", "écouter", "chercher", "donner", "trouver", "penser"],
+    "rule": "Most French verbs end in -er and follow one pattern. Drop -er and add -e, -es, -e, -ons, -ez, -ent: je parle, tu parles, il parle, nous parlons, vous parlez, ils parlent. The je, tu, il and ils forms all sound the same."
+  },
+  {
+    "id": "present-er-spelling",
+    "title": "Présent: -er verbs with spelling changes",
+    "tense": "present",
+    "verbs": ["manger", "commencer", "acheter", "appeler", "préférer", "payer"],
+    "rule": "These are regular -er verbs whose spelling shifts to keep the sound. -ger keeps an e before -ons (nous mangeons); -cer takes ç (nous commençons). acheter and préférer change their accent (j'achète, je préfère), appeler doubles the l (j'appelle), and payer can turn y into i (je paie) — but never in the nous and vous forms."
+  },
+  {
+    "id": "present-ir",
+    "title": "Présent: regular -ir verbs",
+    "tense": "present",
+    "verbs": ["finir", "choisir", "réussir", "grandir", "remplir"],
+    "rule": "Regular -ir verbs drop -ir and add -is, -is, -it, -issons, -issez, -issent: je finis, tu finis, il finit, nous finissons, vous finissez, ils finissent. Watch for the -iss- in the plural."
+  },
+  {
+    "id": "present-re",
+    "title": "Présent: regular -re verbs",
+    "tense": "present",
+    "verbs": ["vendre", "attendre", "entendre", "répondre", "perdre"],
+    "rule": "Regular -re verbs drop -re and add -s, -s, (nothing), -ons, -ez, -ent: j'attends, tu attends, il attend, nous attendons, vous attendez, ils attendent. The d of the stem is silent in the singular."
+  },
+  {
+    "id": "present-irregular-1",
+    "title": "Présent: aller, faire, dire, voir",
+    "tense": "present",
+    "verbs": ["aller", "faire", "dire", "voir"],
+    "rule": "Very common irregular verbs to learn by heart. aller: je vais, tu vas, il va, nous allons, vous allez, ils vont. faire: je fais, nous faisons, vous faites, ils font. dire: vous dites. voir: je vois, nous voyons, ils voient."
+  },
+  {
+    "id": "present-irregular-2",
+    "title": "Présent: pouvoir, vouloir, devoir, savoir",
+    "tense": "present",
+    "verbs": ["pouvoir", "vouloir", "devoir", "savoir"],
+    "rule": "Modal verbs, usually followed by an infinitive (je peux venir). pouvoir: je peux, ils peuvent. vouloir: je veux, ils veulent. devoir: je dois, ils doivent. savoir: je sais, ils savent. The stem changes between the singular and nous/vous."
+  },
+  {
+    "id": "present-irregular-3",
+    "title": "Présent: venir, prendre, mettre, partir",
+    "tense": "present",
+    "verbs": ["venir", "prendre", "mettre", "partir", "sortir"],
+    "rule": "venir: je viens, nous venons, ils viennent. prendre: je prends, nous prenons, ils prennent. mettre: je mets, nous mettons. partir and sortir drop the last stem consonant in the singular: je pars, je sors — but nous partons, nous sortons."
+  },
+  {
+    "id": "present-irregular-4",
+    "title": "Présent: boire, lire, écrire, connaître",
+    "tense": "present",
+    "verbs": ["boire", "lire", "écrire", "connaître", "croire"],
+    "rule": "boire: je bois, nous buvons, ils boivent. lire: je lis, nous lisons. écrire: j'écris, nous écrivons. connaître: je connais, il connaît, nous connaissons. croire: je crois, nous croyons, ils croient."
+  },
+  {
+    "id": "futur-proche",
+    "title": "Futur proche: aller + infinitive",
+    "tense": "futur_proche",
+    "verbs": ["aller"],
+    "rule": "To say what is going to happen, conjugate aller in the présent and add an infinitive: je vais manger (I'm going to eat), nous allons partir, ils vont voir. Only aller changes; the infinitive stays the same."
+  },
+  {
+    "id": "passe-recent",
+    "title": "Passé récent: venir de + infinitive",
+    "tense": "passe_recent",
+    "verbs": ["venir"],
+    "rule": "To say something has just happened, conjugate venir in the présent, then de and an infinitive: je viens de manger (I've just eaten), nous venons d'arriver, elles viennent de partir."
+  }
+]

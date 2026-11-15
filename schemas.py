@@ -20,6 +20,7 @@ class CardCreate(BaseModel):
     word: str = Field(min_length=1)
     translation: str = Field(min_length=1)
     example_sentence: str | None = None
+    example_translation: str | None = None  # omit to look it up on Tatoeba
     # Omit to take the dictionary's gender; send null to save explicitly without one.
     gender: Gender | None = None
 
@@ -32,6 +33,7 @@ class CardUpdate(BaseModel):
     word: str | None = Field(default=None, min_length=1)
     translation: str | None = Field(default=None, min_length=1)
     example_sentence: str | None = None
+    example_translation: str | None = None
     gender: Gender | None = None
 
     @field_validator("word", "translation")
@@ -62,7 +64,15 @@ class CardResponse(BaseModel):
     word: str
     translation: str
     example_sentence: str | None
+    example_translation: str | None
     gender: Gender | None
+    ipa: str | None
+    chapter: str | None
+    lesson: str | None
+    lesson_order: int | None
+    kind: str | None  # null for vocabulary, "conjugation" for grammar drills
+    note: str | None
+    reviewed_at: UTCDateTime | None  # null until the card's first review
     repetitions: int
     interval: int
     easiness: float
@@ -131,6 +141,12 @@ class BaseForm(BaseModel):
     part_of_speech: str
 
 
+class TranslationResponse(BaseModel):
+    text: str
+    translation: str
+    source: str  # "MyMemory machine translation"
+
+
 class LookupResponse(BaseModel):
     word: str
     part_of_speech: str | None  # of the primary (first) meaning
@@ -139,6 +155,7 @@ class LookupResponse(BaseModel):
     base_forms: list[BaseForm]  # what this word is an inflection of, e.g. suis -> être
     meanings: list[Meaning]
     examples: list[ExampleSentence]
+    ipa: str = ""
 
 
 # ---- Text library ----
@@ -247,6 +264,22 @@ class BankPhrase(CardStatus):
 class PhraseCategory(BaseModel):
     category: str
     phrases: list[BankPhrase]
+
+
+# ---- Grammar lessons ----
+
+
+class GrammarLesson(BaseModel):
+    id: str
+    title: str
+    tense: str
+    verbs: list[str]
+    rule: str
+
+
+class GrammarAdded(BaseModel):
+    added: int
+    missing: list[str]  # "nous remplissons": persons no sentence was found for
 
 
 # ---- Conjugation ----

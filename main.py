@@ -1,10 +1,13 @@
 import asyncio
+import json
+import logging
 import pathlib
 from contextlib import asynccontextmanager
 from datetime import timezone
 from typing import Literal
+from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Path, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
@@ -13,10 +16,13 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from app.services import tts_cache
-from app.services.enrichment import apply_card_data, enrich_missing_cards, fetch_card_data
-from app.services.external_api import ExternalAPIError, fetch_conjugation, lookup_word
+from app.services import grammar, tutor
+from app.services.enrichment import apply_card_data, assign_missing_topics, enrich_missing_cards, fetch_card_data, mark_reviewed_cards
+from app.services.path import build_path
+from app.services.external_api import ExternalAPIError, fetch_conjugation, fetch_sentence_translation, lookup_word, translate
 from app.services.library import summarize
 from app.services.text_processor import CardIndex, process_text
+from app.services.topics import assign_topic
 from app.services.word_bank import bank_phrases, bank_words, level_words
 from database import Base, add_missing_columns, engine, get_db, utcnow
 from srs import calculate_sm2
@@ -26,6 +32,8 @@ from srs import calculate_sm2
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     add_missing_columns()
+    assign_missing_topics()
+    mark_reviewed_cards()
     # Fetch forms/gender for cards saved before that existed, without delaying startup.
     backfill = asyncio.create_task(enrich_missing_cards())
     yield
@@ -76,13 +84,35 @@ def library_page():
     return FileResponse(STATIC_DIR / "library.html")
 
 
+@app.get("/lessons", include_in_schema=False)
+def lessons_page():
+    return FileResponse(STATIC_DIR / "lessons.html")
+
+
+@app.get("/speak", include_in_schema=False)
+def speak_page():
+    return FileResponse(STATIC_DIR / "speak.html")
+
+
+@app.get("/speak.js", include_in_schema=False)
+def speak_script():
+    return FileResponse(STATIC_DIR / "speak.js", media_type="text/javascript")
+
+
 @app.post("/cards/", response_model=schemas.CardResponse, status_code=201)
 async def create_card(card: schemas.CardCreate, db: Session = Depends(get_db)):
     db_card = models.Card(**card.model_dump())
     # Fetch inflected forms now so the reader matches "maisons" as soon as "maison" is saved.
     # If the dictionary is unreachable the card is still saved and forms are retried at startup.
-    data = await fetch_card_data(db_card.word)
+    needs_translation = db_card.example_sentence and db_card.example_translation is None
+    data, english = await asyncio.gather(
+        fetch_card_data(db_card.word),
+        fetch_sentence_translation(db_card.example_sentence) if needs_translation else asyncio.sleep(0),
+    )
     apply_card_data(db_card, data, fill_gender="gender" not in card.model_fields_set)
+    if needs_translation:
+        db_card.example_translation = english  # None (Tatoeba unreachable) is retried at startup
+    assign_topic(db_card)
     db.add(db_card)
     db.commit()
     db.refresh(db_card)
@@ -104,13 +134,19 @@ async def update_card(card_id: int, changes: schemas.CardUpdate, db: Session = D
     updates = changes.model_dump(exclude_unset=True)
     if "example_sentence" in updates:
         updates["example_sentence"] = updates["example_sentence"] or None  # "" clears it
+        if updates["example_sentence"] != card.example_sentence and "example_translation" not in updates:
+            # The old translation belongs to the old sentence; look the new one up.
+            updates["example_translation"] = (
+                await fetch_sentence_translation(updates["example_sentence"]) if updates["example_sentence"] else None
+            )
     word_changed = "word" in updates and updates["word"] != card.word
     for field, value in updates.items():
         setattr(card, field, value)
     if word_changed:
         # The old forms belong to the old word; keep whatever gender the user has set.
-        card.forms = card.phrase_forms = None
+        card.forms = card.phrase_forms = card.ipa = None
         apply_card_data(card, await fetch_card_data(card.word), fill_gender=False)
+        assign_topic(card)
     db.commit()
     db.refresh(card)
     return card
@@ -155,6 +191,7 @@ def review_card(card_id: int, review: schemas.CardReview, db: Session = Depends(
     card.repetitions, card.interval, card.easiness, card.next_review = calculate_sm2(
         review.quality, card.repetitions, card.interval, card.easiness, now=reviewed_at
     )
+    card.reviewed_at = reviewed_at or utcnow()
     db.commit()
     db.refresh(card)
     return card
@@ -230,6 +267,26 @@ def get_level_words(
     return level_words(db, level=level, offset=offset, limit=limit, q=q, pos=pos, hide_known=hide_known)
 
 
+@app.get("/api/path")
+def get_path(db: Session = Depends(get_db)):
+    """The learning path: units of lessons in order, each with progress, and where you are."""
+    return build_path(db)
+
+
+@app.get("/api/grammar", response_model=list[schemas.GrammarLesson])
+def get_grammar_lessons():
+    return grammar.lessons()
+
+
+@app.post("/api/grammar/{lesson_id}", response_model=schemas.GrammarAdded)
+async def add_grammar_lesson(lesson_id: str, db: Session = Depends(get_db)):
+    """Create the lesson's conjugation drills (skipping ones already made)."""
+    lesson = grammar.lesson_by_id(lesson_id)
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="No such lesson")
+    return await grammar.add_lesson(db, lesson)
+
+
 @app.get("/api/bank/phrases", response_model=list[schemas.PhraseCategory])
 def get_bank_phrases(db: Session = Depends(get_db)):
     return bank_phrases(db)
@@ -251,6 +308,17 @@ async def lookup(word: str = Path(min_length=1, max_length=100)):
     return result
 
 
+@app.get("/api/translate", response_model=schemas.TranslationResponse)
+async def translate_text(text: str = Query(min_length=1, max_length=450)):
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="text must not be blank")
+    try:
+        translation = await translate(text)
+    except ExternalAPIError as exc:
+        raise HTTPException(status_code=502, detail=f"Translation failed: {exc}")
+    return {"text": text, "translation": translation, "source": "MyMemory machine translation"}
+
+
 @app.get("/api/conjugate/{verb}", response_model=schemas.ConjugationResponse)
 async def conjugate(verb: str = Path(min_length=1, max_length=60)):
     try:
@@ -270,7 +338,7 @@ AUDIO_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
 @app.get("/api/tts", response_class=StreamingResponse, responses={200: {"content": {"audio/mpeg": {}}}})
 @app.get("/api/tts/{lang}", response_class=StreamingResponse, responses={200: {"content": {"audio/mpeg": {}}}})
 async def text_to_speech(
-    text: str = Query(min_length=1, max_length=500),
+    text: str = Query(min_length=1, max_length=1000),
     lang: str = "fr",
     speed: Literal["normal", "slow"] = "normal",
 ):
@@ -289,3 +357,115 @@ async def text_to_speech(
     except tts_cache.TTSError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return StreamingResponse(stream, media_type="audio/mpeg", headers=AUDIO_HEADERS)
+
+
+# ---- Speaking practice ----
+
+logger = logging.getLogger(__name__)
+MAX_UPLOAD = 10 * 1024 * 1024  # a 30-second recording is well under this
+_warming: asyncio.Task | None = None
+_llm_preload: asyncio.Task | None = None
+
+
+def _speech():
+    """The speech module, imported on first use: it needs the optional speech packages."""
+    try:
+        from app.services import speech_eval
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=f"Speech packages aren't installed ({exc.name}). Run: pip install -r requirements.txt")
+    return speech_eval
+
+
+def _warm_up_models() -> None:
+    """Start loading the speech models in the background (the first load takes a while)."""
+    global _warming
+    if _warming is None or (_warming.done() and _warming.exception()):
+        _warming = asyncio.create_task(asyncio.to_thread(_speech().warm_up))
+        _warming.add_done_callback(lambda t: t.exception() and logger.error("Loading speech models failed: %r", t.exception()))
+
+
+def _tutor_audio(text: str) -> str:
+    """URL of the tutor's reply as speech. Not synthesized here: /api/tts streams it (and caches it),
+    so playback starts about 0.7 s after the browser asks, instead of the reply waiting ~1 s for it."""
+    return f"/api/tts/fr?text={quote(text)}"
+
+
+def _json_list(raw: str, name: str) -> list:
+    try:
+        value = json.loads(raw or "[]")
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{name} must be a JSON list")
+    if not isinstance(value, list):
+        raise HTTPException(status_code=422, detail=f"{name} must be a JSON list")
+    return value
+
+
+@app.get("/api/speak/status")
+async def speak_status():
+    """Whether the speech models are loaded and the tutor LLM is usable. Opening the Speak page calls
+    this, so it also starts loading the local speech models, and the local LLM too when it's the one
+    that will answer (no API key, or the cloud API unreachable). With a working cloud key the local
+    LLM stays out of the GPU."""
+    llm = await tutor.status()
+    if llm["preload_local"]:
+        global _llm_preload
+        if _llm_preload is None or _llm_preload.done():
+            _llm_preload = asyncio.create_task(tutor.preload())
+    try:
+        _warm_up_models()
+    except HTTPException:
+        pass  # speech packages missing; reported when you speak
+    loading = _warming is not None and not _warming.done()
+    error = repr(_warming.exception()) if _warming is not None and _warming.done() and _warming.exception() else None
+    ready = _warming is not None and _warming.done() and not error
+    return {"models": "ready" if ready else "loading" if loading else "error" if error else "not loaded",
+            "models_error": error, "llm": llm}
+
+
+@app.post("/api/speak/start")
+async def speak_start(level: Literal["A1", "A2", "B1"] = Body("A2", embed=True), db: Session = Depends(get_db)):
+    """Start a conversation: pick target words from your deck and get the tutor's opening line."""
+    _warm_up_models()
+    vocab = tutor.target_vocabulary(db)
+    try:
+        opening = await tutor.opening(level, vocab)
+    except tutor.TutorError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {"level": level, "vocab": vocab, **opening, "tutor_audio_url": _tutor_audio(opening["tutor_reply_fr"])}
+
+
+@app.post("/api/speak/turn")
+async def speak_turn(
+    audio: UploadFile = File(...),
+    history: str = Form("[]"),
+    vocab: str = Form("[]"),
+    level: Literal["A1", "A2", "B1"] = Form("A2"),
+    target: str | None = Form(None),
+):
+    """One spoken turn: transcribe it, check pronunciation, and get the tutor's feedback and reply.
+
+    history: JSON list of {"role": "user" | "tutor", "text"}; vocab: the list /start returned;
+    target: a sentence the learner was asked to repeat (checked against instead of the transcript)."""
+    data = await audio.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail="Recording too long")
+    turns, words = _json_list(history, "history"), _json_list(vocab, "vocab")
+    speech = _speech()
+    _warm_up_models()
+    try:
+        evaluation = await asyncio.to_thread(speech.evaluate, data, (target or "").strip() or None)
+    except speech.SpeechEvalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    result = {**evaluation, "tutor_feedback": None, "tutor_correction": None, "tutor_reply_fr": None,
+              "tutor_audio_url": None, "tutor_model": None, "tutor_note": None, "tutor_error": None}
+    if not evaluation["user_transcript"]:
+        result["tutor_error"] = "I didn't catch anything. Hold the button while you speak."
+        return result
+    try:
+        result.update(await tutor.reply(level, words, turns, evaluation))
+    except tutor.TutorError as exc:
+        result["tutor_error"] = str(exc)  # still show the transcript and pronunciation
+        return result
+    result["tutor_audio_url"] = _tutor_audio(result["tutor_reply_fr"])
+    return result

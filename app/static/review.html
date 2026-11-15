@@ -32,12 +32,16 @@
     --good-bg: #dcf2e1;
     --good-text: #1a5c2b;
     --shadow: 0 6px 24px rgba(0, 0, 0, .08);
+    --masc: #2563c9;
+    --fem: #c2307e;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #141416;
       --surface: #1e1e21;
+      --masc: #7fb0ff;
+      --fem: #ff8cc8;
       --text: #ececef;
       --muted: #a2a2aa;
       --border: #35353b;
@@ -154,6 +158,20 @@
   .french .article { color: var(--muted); font-weight: 400; }
   .english { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 600; margin: 0; overflow-wrap: anywhere; }
   .hint-line { color: var(--muted); font-size: .875rem; margin: 0; }
+  /* Nouns in their gender's colour: blue masculine, pink feminine. */
+  .g-m { color: var(--masc); }
+  .g-f { color: var(--fem); }
+  .french.g-m .article, .french.g-f .article { color: inherit; opacity: .65; }
+  .ipa { margin: 0; color: var(--muted); font-size: 1rem; letter-spacing: .02em; }
+  .english-sentence { margin: 0; color: var(--muted); font-size: 1.0625rem; }
+  .english-sentence mark { background: none; color: var(--text); font-weight: 700; text-decoration: underline 2px var(--accent); text-underline-offset: 3px; }
+  .example-en { margin: -4px 0 0; color: var(--muted); font-size: .9375rem; }
+  .tense-chip { font-size: .75rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--hover); color: var(--muted); }
+  .grammar-note { width: 100%; max-width: 520px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: .875rem; color: var(--muted); text-align: left; }
+  .grammar-note b { color: var(--text); }
+  .lesson-banner { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; font-size: .875rem; color: var(--muted); }
+  .lesson-banner b { color: var(--text); }
+  .lesson-banner a { color: var(--accent); font-weight: 600; text-decoration: none; }
 
   .audio-btn {
     width: 44px; height: 44px;
@@ -211,7 +229,22 @@
     text-align: center;
   }
   .answer-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .answer-form .btn { padding: 10px 16px; }
+  .answer-form .btn { padding: 10px 16px; min-width: 7.5em; }
+  .answer-form .btn.ghost { background: var(--hover); color: var(--text); }
+  .answer-tools { display: flex; align-items: center; justify-content: center; gap: 6px 12px; flex-wrap: wrap; max-width: 500px; }
+  .accents { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .accents button {
+    font: 1rem Georgia, serif;
+    min-width: 32px; height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .accents button:hover { border-color: var(--accent); color: var(--accent); }
+  .letter-hint { margin: 0; font: 1.125rem Georgia, serif; letter-spacing: .2em; color: var(--muted); }
+  .feedback.maybe { background: var(--hover); color: var(--text); }
   .feedback { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: .9375rem; font-weight: 600; }
   .feedback.good { background: var(--good-bg); color: var(--good-text); }
   .feedback.close { background: var(--hard-bg); color: var(--hard-text); }
@@ -277,7 +310,7 @@
       <button type="button" data-direction="listen" aria-pressed="false" title="Hear it, type what you heard">Listen</button>
     </div>
     <div class="toggles">
-      <label id="typed-label" title="Type the French instead of just revealing it (EN → FR and Fill in; Listen is always typed)">
+      <label id="typed-label" title="Type your answer and have it checked before the card turns over. Off: just recall it and tap to reveal (Listen is always typed).">
         <input id="opt-typed" type="checkbox"> Type answer
       </label>
       <label title="Cards you miss (0–2) come back at the end of this session for practice. Practice ratings aren't saved.">
@@ -285,6 +318,7 @@
       </label>
     </div>
   </div>
+  <p id="lesson-banner" class="lesson-banner" hidden></p>
   <p id="sync-status" class="sync-status" role="status" hidden></p>
 
   <section id="loading" class="panel"><p>Loading cards…</p></section>
@@ -316,7 +350,9 @@
     <h2 id="done-title"></h2>
     <p id="done-summary"></p>
     <div class="row">
+      <a id="next-lesson" class="btn" href="/lessons" hidden></a>
       <a class="btn" href="/">Back to home</a>
+      <a class="btn secondary" href="/lessons">Lessons</a>
       <a class="btn secondary" href="/my-cards">My cards</a>
       <button id="check-again" class="btn secondary" type="button">Check again</button>
     </div>
@@ -352,23 +388,51 @@ function store(key, value) {
   }
 }
 
-const settings = { direction: "fr-en", typed: false, repeat: true, ...load("review-settings", {}) };
+// flip: reveal without typing. Typing is the default in every mode.
+// ?chapter=…&lesson=… studies one lesson; &practice=1 goes through all of its cards, due or not,
+// without saving ratings.
+const params = new URLSearchParams(location.search);
+const lessonFilter = params.get("lesson") ? { chapter: params.get("chapter"), lesson: params.get("lesson") } : null;
+const practiceAll = Boolean(lessonFilter) && params.get("practice") === "1";
+// ?only=seen: reviews of cards studied before; new cards come through the lessons on the path.
+const onlySeen = params.get("only") === "seen";
+const inLesson = (c) =>
+  (!lessonFilter || (c.chapter === lessonFilter.chapter && c.lesson === lessonFilter.lesson)) && (!onlySeen || c.reviewed_at);
+if (onlySeen && !lessonFilter) {
+  $("#lesson-banner").append(
+    el("span", {}, el("b", { textContent: "Reviews" }), " · cards you've studied before"),
+    el("a", { href: "/review", textContent: "Everything due" }),
+  );
+  $("#lesson-banner").hidden = false;
+}
+if (lessonFilter) {
+  const banner = $("#lesson-banner");
+  banner.append(
+    el("span", {}, el("b", { textContent: `${lessonFilter.chapter} › ${lessonFilter.lesson}` }), practiceAll ? " · practice, ratings not saved" : " · due cards"),
+    el("a", { href: "/review", textContent: "All lessons ×" }),
+  );
+  banner.hidden = false;
+}
+
+const settings = { direction: "fr-en", flip: false, repeat: true, ...load("review-settings", {}) };
+delete settings.typed; // older setting, when typing was opt-in
 const saveSettings = () => store("review-settings", settings);
 // The mode used for a card: "Fill in" needs an example sentence containing the word,
 // so cards without one are asked EN → FR instead.
-const modeFor = (c) => (settings.direction === "cloze" && !c.cloze ? "en-fr" : settings.direction);
-// Listen is always typed; FR → EN never is (English answers are too free-form to check).
-const isTyped = (m) => m === "listen" || (settings.typed && (m === "en-fr" || m === "cloze"));
+// Grammar drills are always fill-in-the-blank.
+const modeFor = (c) => (c.kind === "conjugation" && c.cloze ? "cloze" : settings.direction === "cloze" && !c.cloze ? "en-fr" : settings.direction);
+// Listen is always typed; the others unless "Type answer" is off.
+const isTyped = (m) => m === "listen" || !settings.flip;
 
 function syncSettingsUI() {
   document.querySelectorAll("[data-direction]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.direction === settings.direction));
-  const optional = settings.direction === "en-fr" || settings.direction === "cloze";
-  $("#opt-typed").checked = settings.typed || settings.direction === "listen";
+  const optional = settings.direction !== "listen";
+  $("#opt-typed").checked = !settings.flip || settings.direction === "listen";
   $("#opt-typed").disabled = !optional;
   $("#typed-label").classList.toggle("disabled", !optional);
   $("#opt-repeat").checked = settings.repeat;
   $("#keys").innerHTML = isTyped(settings.direction)
-    ? "<kbd>Enter</kbd> check, then <kbd>Enter</kbd> accept the suggested rating · <kbd>0</kbd>–<kbd>5</kbd> rate"
+    ? "<kbd>Enter</kbd> check (empty shows the answer), then <kbd>Enter</kbd> accept the suggested rating · <kbd>0</kbd>–<kbd>5</kbd> rate"
     : "<kbd>Space</kbd> reveal · <kbd>0</kbd>–<kbd>5</kbd> rate · <kbd>P</kbd> play · <kbd>S</kbd> slowly";
 }
 
@@ -379,17 +443,22 @@ document.querySelectorAll("[data-direction]").forEach((btn) =>
   }),
 );
 $("#opt-typed").addEventListener("change", (e) => {
-  settings.typed = e.target.checked;
+  settings.flip = !e.target.checked;
   settingsChanged();
 });
 $("#opt-repeat").addEventListener("change", (e) => {
   settings.repeat = e.target.checked;
-  settingsChanged();
+  saveSettings(); // affects ratings only; the card on screen stays as it is
 });
 function settingsChanged() {
   saveSettings();
   syncSettingsUI();
-  if (current && !revealed) showCard(); // re-draw the unanswered card in the new mode
+  // Ask the card on screen again in the new mode, even if it was already turned over.
+  if (current && !busy) {
+    stopAudio();
+    setFlash("");
+    showCard();
+  }
 }
 
 // ---- Session state ----
@@ -401,6 +470,7 @@ let current = null; // queue[0] while it's on screen
 let mode = "fr-en"; // how the current card is being asked (see modeFor)
 let revealed = false;
 let suggestion = null; // rating suggested by a typed answer
+let hints = 0; // letters of the answer shown as hints
 let busy = false;
 let done = 0; // items finished this session (reviews + practice)
 let reviewed = 0;
@@ -551,7 +621,9 @@ async function start() {
   setFlash("");
   updateSyncStatus();
   try {
-    queue = (await loadDue()).map((c) => ({ card: c, practice: false }));
+    queue = practiceAll
+      ? (await api("/cards/")).filter(inLesson).reverse().map((c) => ({ card: c, practice: true }))
+      : (await loadDue()).filter(inLesson).map((c) => ({ card: c, practice: false }));
   } catch (err) {
     $("#loading").querySelector("p").textContent = `Couldn't load cards: ${err.message}`;
     return;
@@ -575,7 +647,8 @@ function showNext() {
 
 function frenchHeading(c) {
   const article = ARTICLES[c.gender];
-  return el("h2", { className: "french", lang: "fr" },
+  const colour = c.gender === "m" || c.gender === "f" ? ` g-${c.gender}` : "";
+  return el("h2", { className: `french${colour}`, lang: "fr" },
     ...(article ? [el("span", { className: "article", textContent: `${article} ` })] : []),
     c.word,
   );
@@ -604,16 +677,73 @@ const audioPair = (url, label, size = "") => withSlow(audioButton(url, label, si
 const wordAudioUrl = (c) => c.audio_url; // includes the article for nouns
 const sentenceAudioUrl = (text) => `/api/tts/fr?text=${encodeURIComponent(text)}`;
 
-function answerForm(placeholder) {
+// Usage notes aren't part of the meaning: "to go [with à 'to a location']", "hi (informal)".
+const withoutNotes = (s) => s.replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, " ").replace(/\s+/g, " ").trim();
+
+const ACCENTS = ["é", "è", "ê", "à", "â", "ç", "ô", "î", "ï", "ù", "û", "ë", "œ"];
+
+// The text a letter hint spells out: the French for most modes, the card's first meaning for FR → EN.
+function hintTarget(c) {
+  if (mode === "cloze") return c.cloze.answer;
+  if (mode === "fr-en") return withoutNotes(c.translation).split(/[;,/]/)[0].trim();
+  return c.word;
+}
+
+// "mai___": the first `shown` letters, then a blank for each letter left. Spaces and punctuation stay.
+function maskAnswer(answer, shown) {
+  let letters = 0;
+  return [...answer].map((ch) => (/\p{L}/u.test(ch) ? (letters++ < shown ? ch : "_") : ch)).join("");
+}
+
+function answerForm(placeholder, lang) {
+  const c = current.card;
   const input = el("input", {
-    id: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: false, lang: "fr", placeholder, ariaLabel: "Your answer",
+    id: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: false, lang, placeholder, ariaLabel: "Your answer",
   });
-  const form = el("form", { className: "answer-form" }, input, el("button", { type: "submit", className: "btn", textContent: "Check" }));
+  const submit = el("button", { type: "submit", className: "btn ghost", textContent: "Show answer" });
+  const form = el("form", { className: "answer-form" }, input, submit);
+  // Empty, the button gives up and shows the answer; with something typed, it checks it.
+  const updateButton = () => {
+    const empty = !input.value.trim();
+    submit.textContent = empty ? "Show answer" : "Check";
+    submit.classList.toggle("ghost", empty);
+  };
+  input.addEventListener("input", updateButton);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     checkTyped(input.value);
   });
-  return form;
+
+  const target = hintTarget(c);
+  const letterCount = [...target].filter((ch) => /\p{L}/u.test(ch)).length;
+  const hintLine = el("p", { className: "letter-hint", lang, hidden: true });
+  const hintBtn = el("button", { type: "button", className: "text-btn", textContent: "💡 Hint" });
+  hintBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    hints++;
+    hintLine.textContent = maskAnswer(target, hints);
+    hintLine.hidden = false;
+    hintBtn.textContent = "💡 Another letter";
+    hintBtn.hidden = hints >= letterCount - 1; // leave the last letter to type
+    input.focus();
+  });
+
+  const tools = el("div", { className: "answer-tools" }, hintBtn);
+  if (lang === "fr") {
+    // Accented letters for keyboards without them; mousedown keeps the focus in the box.
+    tools.append(el("div", { className: "accents", ariaLabel: "Insert an accented letter" }, ...ACCENTS.map((ch) => {
+      const btn = el("button", { type: "button", textContent: ch, tabIndex: -1 });
+      btn.addEventListener("mousedown", (e) => e.preventDefault());
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        input.setRangeText(ch, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
+        input.focus();
+        updateButton();
+      });
+      return btn;
+    })));
+  }
+  return [hintLine, form, tools];
 }
 
 // "Je ___ (aller) au marché." — the base form is shown when the answer is an inflection.
@@ -631,6 +761,7 @@ function showCard() {
   mode = modeFor(c);
   revealed = false;
   suggestion = null;
+  hints = 0;
   card.classList.remove("revealed", "leaving", "typing");
   $("#practice-badge").hidden = !current.practice;
   $("#back").hidden = true;
@@ -641,17 +772,24 @@ function showCard() {
 
   const front = [];
   if (mode === "fr-en") {
-    front.push(el("div", { className: "word-row" }, frenchHeading(c), audioPair(wordAudioUrl(c), "Play pronunciation")));
+    front.push(el("div", { className: "word-row" }, frenchHeading(c), audioPair(wordAudioUrl(c), "Play pronunciation")), ...ipaLine(c));
   } else if (mode === "en-fr") {
     front.push(el("p", { className: "english", textContent: c.translation }));
     const hint = c.gender ? "noun — include un / une" : c.word.includes(" ") ? "phrase" : "";
     if (hint) front.push(el("p", { className: "hint-line", textContent: hint }));
     if (settings.direction === "cloze") front.push(el("p", { className: "hint-line", textContent: "No example sentence for this card — translate it instead." }));
+  } else if (mode === "cloze" && c.kind === "conjugation") {
+    const tense = (c.note ?? "").split("\n")[0].split(" · ")[1];
+    if (tense) front.push(el("span", { className: "tense-chip", textContent: tense }));
+    front.push(clozeSentence(c, false), englishSentence(c, false) ?? el("p", { className: "hint-line", textContent: c.translation }));
   } else if (mode === "cloze") {
-    front.push(clozeSentence(c, false), el("p", { className: "hint-line", textContent: c.translation }));
+    const english = englishSentence(c);
+    front.push(clozeSentence(c, false));
+    if (english) front.push(english);
+    if (!english?.querySelector("mark")) front.push(el("p", { className: "hint-line", textContent: c.translation }));
   } else if (mode === "listen") {
     const play = audioButton(wordAudioUrl(c), "Play again", "big");
-    const hintBtn = el("button", { type: "button", className: "text-btn", textContent: "Show a hint" });
+    const hintBtn = el("button", { type: "button", className: "text-btn", textContent: "Show the meaning" });
     hintBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       hintBtn.replaceWith(el("p", { className: "hint-line", textContent: c.translation }));
@@ -659,9 +797,12 @@ function showCard() {
     front.push(withSlow(play, wordAudioUrl(c), "Play again"), el("p", { className: "hint-line", textContent: "Type what you hear" }), hintBtn);
     setTimeout(() => current?.card === c && !revealed && playAudio(wordAudioUrl(c), play, { quiet: true }), 250);
   }
-  front.push(typed
-    ? answerForm(mode === "cloze" ? "Fill in the blank…" : mode === "listen" ? "What did you hear?" : "Type the French…")
-    : el("p", { className: "hint-line reveal-hint", textContent: mode === "fr-en" ? "Tap to reveal" : "Say it, then tap to reveal" }));
+  if (typed) {
+    const placeholder = { "fr-en": "Type the English…", "en-fr": "Type the French…", cloze: "Fill in the blank…", listen: "What did you hear?" }[mode];
+    front.push(...answerForm(placeholder, mode === "fr-en" ? "en" : "fr"));
+  } else {
+    front.push(el("p", { className: "hint-line reveal-hint", textContent: mode === "fr-en" ? "Tap to reveal" : "Say it, then tap to reveal" }));
+  }
   $("#front").replaceChildren(...front);
 
   card.classList.toggle("typing", typed);
@@ -680,9 +821,16 @@ function reveal(feedback = null) {
     back.push(el("p", { className: "english", textContent: c.translation }));
   } else if (mode === "cloze") {
     back.push(el("div", { className: "word-row" }, clozeSentence(c, true), audioPair(sentenceAudioUrl(c.example_sentence), "Play sentence", "small")));
-    back.push(el("p", { className: "card-word" }, el("b", { lang: "fr", textContent: c.word }), ` — ${c.translation}`));
+    const english = englishSentence(c, c.kind !== "conjugation");
+    if (english) back.push(english);
+    if (c.kind === "conjugation") {
+      back.push(grammarNote(c));
+    } else {
+      const colour = c.gender === "m" || c.gender === "f" ? `g-${c.gender}` : "";
+      back.push(el("p", { className: "card-word" }, el("b", { lang: "fr", className: colour, textContent: c.word }), ` ${c.ipa ?? ""} — ${c.translation}`));
+    }
   } else {
-    back.push(el("div", { className: "word-row" }, frenchHeading(c), audioPair(wordAudioUrl(c), "Play pronunciation")));
+    back.push(el("div", { className: "word-row" }, frenchHeading(c), audioPair(wordAudioUrl(c), "Play pronunciation")), ...ipaLine(c));
     if (mode === "listen") back.push(el("p", { className: "english", textContent: c.translation }));
   }
   if (c.example_sentence && mode !== "cloze") {
@@ -690,17 +838,53 @@ function reveal(feedback = null) {
       el("p", { id: "example", lang: "fr", textContent: c.example_sentence }),
       audioPair(sentenceAudioUrl(c.example_sentence), "Play example sentence", "small"),
     ));
+    if (c.example_translation) back.push(el("p", { className: "example-en", lang: "en", textContent: c.example_translation }));
   }
   $("#back").replaceChildren(...back);
   $("#back").hidden = false;
   $("#front .reveal-hint")?.remove();
   $("#front .answer-form")?.remove();
+  $("#front .answer-tools")?.remove();
+  $("#front .letter-hint")?.remove();
   if (mode === "cloze") $("#front").replaceChildren(); // the back repeats the sentence with the answer filled in
   card.classList.add("revealed");
   revealBtn.hidden = true;
   ratings.hidden = false;
   ratings.querySelectorAll(".suggested").forEach((b) => b.classList.remove("suggested"));
   if (suggestion !== null) ratings.querySelector(`[data-q="${suggestion}"]`).classList.add("suggested");
+}
+
+const ipaLine = (c) => (c.ipa ? [el("p", { className: "ipa", textContent: c.ipa })] : []);
+
+// The example's English with the card's meaning picked out ("I live in a big **house**."), when it can be found.
+function englishSentence(c, highlight = true) {
+  const sentence = c.example_translation;
+  if (!sentence) return null;
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const meanings = highlight
+    ? withoutNotes(c.translation).split(/[;,/]|\bor\b/).map((m) => m.trim().replace(/^(?:to|a|an|the) /i, "")).filter((m) => m.length > 1)
+    : [];
+  for (const meaning of meanings) {
+    const match = new RegExp(`(?<![\\p{L}])${escape(meaning)}(?:s|es|ed|d|ing)?(?![\\p{L}])`, "iu").exec(sentence);
+    if (match) {
+      return el("p", { className: "english-sentence", lang: "en" },
+        sentence.slice(0, match.index), el("mark", { textContent: match[0] }), sentence.slice(match.index + match[0].length));
+    }
+  }
+  return el("p", { className: "english-sentence", lang: "en", textContent: sentence });
+}
+
+// "parler (présent): je parle · … · nous parlons …" with this card's person in bold.
+function grammarNote(c) {
+  const [head = "", table = ""] = (c.note ?? "").split("\n");
+  const person = head.split(" · ")[2];
+  const [label, forms = ""] = table.split(": ");
+  const items = forms.split(" · ").flatMap((item, i) => {
+    const subject = item.split(/[ ']/)[0];
+    const mine = subject === person || (person === "je" && item.startsWith("j'"));
+    return [...(i ? [" · "] : []), mine ? el("b", { textContent: item }) : item];
+  });
+  return el("p", { className: "grammar-note", lang: "fr" }, `${label}: `, ...items);
 }
 
 // ---- Typed answers ----
@@ -744,8 +928,55 @@ function checkAnswer(input, expectedWord, gender = null) {
   return { word, gender: genderResult, empty: !typed };
 }
 
+// English answers are free-form, so FR → EN accepts any meaning on the card ("hello; good
+// morning"), ignores "to" / "a" / "the" and small slips, and leaves real mismatches to you.
+const normalizeEnglish = (s) =>
+  stripAccents(s.toLowerCase()).replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim().replace(/^(?:to|a|an|the) /, "");
+
+function englishMeanings(translation) {
+  return withoutNotes(translation).split(/[;,/]|\bor\b/).map(normalizeEnglish).filter(Boolean);
+}
+
+function checkEnglish(input, translation) {
+  const typed = normalizeEnglish(input);
+  if (!typed) return "empty";
+  const meanings = englishMeanings(translation);
+  if (meanings.includes(typed)) return "exact";
+  // Slips only on longer words: "car" for "cat" is a different word.
+  if (meanings.some((m) => editDistance(typed, m) <= (m.length >= 8 ? 2 : m.length >= 5 ? 1 : 0))) return "typo";
+  // Part of a meaning: "morning" for "good morning".
+  const words = typed.split(" ").filter((w) => w.length >= 3);
+  if (words.length && meanings.some((m) => words.every((w) => m.split(" ").includes(w)))) return "partial";
+  return "wrong";
+}
+
+function englishFeedback(input, c) {
+  const result = checkEnglish(input, c.translation);
+  let cls, text;
+  if (result === "empty") [cls, text, suggestion] = ["bad", "No answer — here it is:", 0];
+  else if (result === "exact") [cls, text, suggestion] = ["good", "Correct!", 4];
+  else if (result === "typo") [cls, text, suggestion] = ["good", "Correct (small spelling slip).", 4];
+  else if (result === "partial") [cls, text, suggestion] = ["close", "Partly right. You typed ", 3];
+  else [cls, text, suggestion] = ["maybe", "Doesn't match the card. If you meant the same thing, rate it yourself. You typed ", null];
+  return { cls, text, result };
+}
+
+// Hints used: cap the suggestion at "Hard", and say so.
+function applyHints(feedback, cls) {
+  if (!hints || suggestion === null || suggestion === 0) return;
+  suggestion = Math.min(suggestion, 3);
+  if (cls === "good") feedback.append(` (with ${hints} hint${hints === 1 ? "" : "s"})`);
+}
+
 function checkTyped(input) {
   const c = current.card;
+  if (mode === "fr-en") {
+    const { cls, text, result } = englishFeedback(input, c);
+    const feedback = el("p", { className: `feedback ${cls}` }, text);
+    if (["partial", "wrong"].includes(result)) feedback.append(el("span", { className: "typed", textContent: `“${input.trim()}”` }));
+    applyHints(feedback, cls);
+    return reveal(feedback);
+  }
   // Fill in: the exact form in the sentence ("vais"), no gender. Otherwise the card's word.
   const expected = mode === "cloze" ? c.cloze.answer : c.word;
   const gender = mode === "cloze" ? null : c.gender;
@@ -772,6 +1003,7 @@ function checkTyped(input) {
   }
   const feedback = el("p", { className: `feedback ${cls}` }, text);
   if (cls !== "good" && !result.empty) feedback.append(el("span", { className: "typed", lang: "fr", textContent: `“${input.trim()}”` }));
+  applyHints(feedback, cls);
   reveal(feedback);
 }
 
@@ -849,7 +1081,7 @@ async function finish() {
   // Cards can come due while you review, so check once more before finishing.
   if (reviewed) {
     try {
-      const more = await loadDue();
+      const more = (await loadDue()).filter(inLesson);
       if (more.length) {
         queue = more.map((c) => ({ card: c, practice: false }));
         return showNext();
@@ -858,20 +1090,43 @@ async function finish() {
       /* fall through to the done screen */
     }
   }
-  $("#done-icon").textContent = reviewed ? "🎉" : "☕";
+  $("#done-icon").textContent = reviewed || practiced ? "🎉" : "☕";
   if (reviewed) {
     const parts = [`${reviewed} card${reviewed === 1 ? "" : "s"} reviewed`, `${reviewed - lapses} remembered`];
     if (lapses) parts.push(`${lapses} to relearn tomorrow`);
     if (practiced) parts.push(`${practiced} practice repeat${practiced === 1 ? "" : "s"}`);
-    $("#done-title").textContent = "All caught up!";
+    $("#done-title").textContent = lessonFilter ? "Lesson done!" : "All caught up!";
     $("#done-summary").textContent = parts.join(" · ");
   } else {
-    $("#done-title").textContent = "Nothing due right now";
-    $("#done-summary").textContent = "Save words from the reader, or come back when cards are due.";
+    $("#done-title").textContent = practiceAll ? (practiced ? "Lesson practised" : "No cards in this lesson") : lessonFilter ? "Nothing due in this lesson" : "Nothing due right now";
+    $("#done-summary").textContent = practiceAll
+      ? `${practiced} card${practiced === 1 ? "" : "s"} practised. Ratings weren't saved.`
+      : lessonFilter ? "Practise it from the Lessons page, or review everything that's due." : "Save words from the reader, or come back when cards are due.";
   }
   $("#progress-bar").style.width = reviewed ? "100%" : "0";
+  showNextLesson();
   show("done");
   setFlash("");
+}
+
+// After a lesson or reviews: point to the next lesson on the path.
+async function showNextLesson() {
+  const link = $("#next-lesson");
+  link.hidden = true;
+  try {
+    const path = await api("/api/path");
+    if (!path.current) return;
+    const [u, l] = path.current;
+    const next = path.units[u].lessons[l];
+    const same = lessonFilter && next.chapter === lessonFilter.chapter && next.lesson === lessonFilter.lesson;
+    const needsDrills = next.type === "grammar" && !next.added;
+    link.href = needsDrills ? "/lessons#path" : `/review?${new URLSearchParams({ chapter: next.chapter, lesson: next.lesson })}`;
+    link.textContent = same ? `Continue ${next.title} →` : `Next lesson: ${next.icon} ${next.title} →`;
+    link.className = "btn primary";
+    link.hidden = false;
+  } catch {
+    /* offline: no suggestion */
+  }
 }
 
 // ---- Audio ----

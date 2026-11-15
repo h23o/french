@@ -1,0 +1,62 @@
+[
+  {
+    "title": "First words",
+    "description": "Say hello, the little words every sentence needs, and the two most important verbs.",
+    "lessons": [["Phrases", "Greetings & goodbyes"], ["Phrases", "Politeness"], ["Pronouns", "Lesson 1"], ["grammar", "present-etre-avoir"], ["Articles & determiners", "Lesson 1"]]
+  },
+  {
+    "title": "People & family",
+    "description": "The people around you, and your first regular verbs.",
+    "lessons": [["Nouns", "Family"], ["Nouns", "People"], ["grammar", "present-er"], ["Verbs", "Lesson 1"]]
+  },
+  {
+    "title": "Numbers & time",
+    "description": "Count, tell the time and talk about the days, and link ideas together.",
+    "lessons": [["Numbers", "Lesson 1"], ["Numbers", "Lesson 2"], ["Nouns", "Time & calendar"], ["Phrases", "Time & frequency"], ["Conjunctions", "Lesson 1"]]
+  },
+  {
+    "title": "Home & food",
+    "description": "Your home, what you eat and drink, and the irregular verbs you'll use most.",
+    "lessons": [["Nouns", "Home"], ["Nouns", "Food & drink"], ["grammar", "present-irregular-1"], ["Verbs", "Lesson 2"]]
+  },
+  {
+    "title": "Getting around",
+    "description": "Streets, places and transport, saying where things are, and what you're going to do.",
+    "lessons": [["Nouns", "Transport & travel"], ["Nouns", "Places & buildings"], ["Prepositions", "Lesson 1"], ["grammar", "futur-proche"], ["Phrases", "Out and about"]]
+  },
+  {
+    "title": "Describing things",
+    "description": "Adjectives, clothes and the body.",
+    "lessons": [["Adjectives", "Lesson 1"], ["Adjectives", "Lesson 2"], ["Nouns", "Clothing"], ["Nouns", "Body & health"]]
+  },
+  {
+    "title": "Can, want, must",
+    "description": "Modal verbs, asking questions and making yourself understood.",
+    "lessons": [["grammar", "present-irregular-2"], ["Verbs", "Lesson 3"], ["Adverbs", "Lesson 1"], ["Phrases", "Questions"], ["Phrases", "Understanding each other"]]
+  },
+  {
+    "title": "Work & school",
+    "description": "Jobs and studying, with regular -ir and -re verbs.",
+    "lessons": [["Nouns", "Jobs & work"], ["Nouns", "School & learning"], ["grammar", "present-ir"], ["grammar", "present-re"], ["Verbs", "Lesson 4"]]
+  },
+  {
+    "title": "Nature & free time",
+    "description": "The outdoors, animals, sport and the arts.",
+    "lessons": [["Nouns", "Nature & weather"], ["Nouns", "Animals"], ["Nouns", "Sport & leisure"], ["Nouns", "Arts & media"], ["grammar", "present-irregular-3"]]
+  },
+  {
+    "title": "Feelings & conversation",
+    "description": "How you feel, talking with people, and what just happened.",
+    "lessons": [["Nouns", "Feelings"], ["Nouns", "Communication & language"], ["grammar", "passe-recent"], ["Pronouns", "Lesson 2"], ["Expressions", "Lesson 1"], ["Phrases", "Everyday expressions"]]
+  },
+  {
+    "title": "Shopping & things",
+    "description": "Money, objects and technology, and verbs that change their spelling.",
+    "lessons": [["Nouns", "Money & shopping"], ["Nouns", "Objects & materials"], ["Nouns", "Technology"], ["grammar", "present-er-spelling"], ["Adjectives", "Lesson 3"]]
+  },
+  {
+    "title": "Ideas & society",
+    "description": "Reading, writing, thinking and the world around you.",
+    "lessons": [["grammar", "present-irregular-4"], ["Nouns", "Ideas & thinking"], ["Nouns", "Society & politics"], ["Verbs", "Lesson 5"], ["Adverbs", "Lesson 2"], ["Phrases", "Linking words"], ["Phrases", "Useful verb phrases"]]
+  }
+]

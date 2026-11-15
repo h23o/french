@@ -31,6 +31,8 @@
     --due-bg: #ffd49e;
     --due-text: #5e2f00;
     --meter: #3f8f5a;
+    --masc: #2563c9;
+    --fem: #c2307e;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -50,6 +52,8 @@
       --due-bg: #5a3311;
       --due-text: #ffdcb3;
       --meter: #5cb87a;
+      --masc: #7fb0ff;
+      --fem: #ff8cc8;
     }
   }
 
@@ -195,6 +199,9 @@
   .rank { width: 3.2em; flex: none; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
   .row-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
   .row-word { font: 600 1.1rem Georgia, serif; overflow-wrap: anywhere; }
+  .row-word.g-m { color: var(--masc); }
+  .row-word.g-f { color: var(--fem); }
+  .row-word.g-m .article, .row-word.g-f .article { color: inherit; opacity: .65; }
   .row-sub { color: var(--muted); font-size: .8125rem; }
   .row-side { display: flex; align-items: center; gap: 8px; flex: none; }
   .add-form { flex-basis: 100%; display: grid; gap: 8px; padding: 10px 0 4px calc(3.2em + 12px); }
@@ -548,7 +555,7 @@ function wordRow(item, onAdded) {
   li.append(
     el("span", { className: "rank", textContent: `#${item.rank}` }),
     el("div", { className: "row-main" },
-      el("span", { className: "row-word", lang: "fr" }, ...(article ? [el("span", { className: "article", textContent: `${article} ` })] : []), item.word),
+      el("span", { className: `row-word${item.gender === "m" || item.gender === "f" ? ` g-${item.gender}` : ""}`, lang: "fr" }, ...(article ? [el("span", { className: "article", textContent: `${article} ` })] : []), item.word),
       el("span", { className: "row-sub", textContent: item.pos.join(" · ") }),
     ),
     side,
@@ -612,6 +619,7 @@ async function openAddForm(item, li, onSaved) {
           translation: translation.value.trim(),
           gender: gender.value || null,
           example_sentence: example.value.trim() || null,
+          ...(firstExample && example.value.trim() === firstExample.french ? { example_translation: firstExample.english } : {}),
         }),
       });
       Object.assign(item, { in_database: true, is_due: true }); // new cards are due immediately

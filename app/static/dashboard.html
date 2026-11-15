@@ -98,6 +98,9 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
   .today { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px; }
   .today.due { background: var(--due-bg); border-color: var(--due-bg); color: var(--due-text); }
   .today.done { background: var(--good-bg); border-color: var(--good-bg); color: var(--good-text); }
+  .today.next { border: 2px solid var(--accent); }
+  .today-stack { display: grid; gap: 10px; }
+  .btn.ghost { border-color: transparent; background: transparent; }
   .today-big { font: 600 1.5rem/1.2 Georgia, serif; margin: 0; }
   .today-sub { margin: 4px 0 0; font-size: .9375rem; opacity: .85; }
   .today-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -105,7 +108,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
   .sync-note { margin: 8px 0 0; font-size: .8125rem; opacity: .85; }
 
   /* ---- Go to ---- */
-  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .tile {
     display: grid;
     gap: 2px;
@@ -164,17 +167,17 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
     <p id="date"></p>
   </header>
 
-  <section id="today" class="panel today" aria-live="polite">
-    <div>
-      <p class="today-big">Loading…</p>
-    </div>
-  </section>
+  <div id="today" class="today-stack" aria-live="polite">
+    <section class="panel today"><div><p class="today-big">Loading…</p></div></section>
+  </div>
 
   <section aria-labelledby="goto-heading">
     <div class="section-head"><h2 id="goto-heading">Go to</h2></div>
     <nav class="tiles">
       <a class="tile" href="/read"><span class="tile-icon" aria-hidden="true">📖</span><span class="tile-name">Reader</span><span class="tile-desc">Paste a text, tap words to look them up and save them</span></a>
       <a class="tile" href="/review"><span class="tile-icon" aria-hidden="true">🔁</span><span class="tile-name">Review</span><span id="tile-review" class="tile-desc">Flashcards, spaced out so they stick</span></a>
+      <a class="tile" href="/speak"><span class="tile-icon" aria-hidden="true">🎙️</span><span class="tile-name">Speak</span><span class="tile-desc">Talk with a tutor and check your pronunciation</span></a>
+      <a class="tile" href="/lessons"><span class="tile-icon" aria-hidden="true">🎓</span><span class="tile-name">Lessons</span><span class="tile-desc">Your cards by topic, plus grammar drills</span></a>
       <a class="tile" href="/my-cards"><span class="tile-icon" aria-hidden="true">🗂️</span><span class="tile-name">My cards</span><span id="tile-cards" class="tile-desc">Browse and edit everything you've saved</span></a>
       <a class="tile" href="/library"><span class="tile-icon" aria-hidden="true">📚</span><span class="tile-name">Library</span><span class="tile-desc">Saved texts, word lists by frequency and level, phrases</span></a>
     </nav>
@@ -249,38 +252,56 @@ function offlineRatings() {
   }
 }
 
-function renderToday(cards) {
+function renderToday(cards, path) {
   const now = Date.now();
   const rated = new Set(offlineRatings().map((r) => r.card_id)); // already reviewed, not yet synced
   const pending = cards.filter((c) => !rated.has(c.id));
   const due = pending.filter((c) => new Date(c.next_review) <= now).length;
-  const upcoming = pending.map((c) => new Date(c.next_review) - now).filter((ms) => ms > 0).sort((a, b) => a - b);
-  const tomorrow = upcoming.filter((ms) => ms <= DAY).length;
+  const reviews = path ? path.reviews_due : pending.filter((c) => c.reviewed_at && new Date(c.next_review) <= now).length;
 
   const today = $("#today");
-  today.classList.toggle("due", due > 0);
-  today.classList.toggle("done", due === 0 && cards.length > 0);
-  let big, sub, actions;
+  const panels = [];
   if (!cards.length) {
-    big = "Start by reading";
-    sub = "Paste a French text into the reader and tap the words you don't know to save them as cards. Or pick words to learn from the beginner (A1) list.";
-    actions = [el("a", { className: "btn primary", href: "/read", textContent: "Open the reader" }), el("a", { className: "btn", href: "/library#levels", textContent: "Browse A1 words", onclick: () => localStorage.setItem("library-level", "A1") })];
-  } else if (due) {
-    big = `${plural(due, "card")} to review`;
-    sub = tomorrow ? `${plural(tomorrow, "more")} due in the next 24 hours.` : "Rate each one and it comes back just before you'd forget it.";
-    actions = [el("a", { className: "btn primary", href: "/review", textContent: "Start review" })];
+    panels.push(todayPanel("", "Start by reading",
+      "Paste a French text into the reader and tap the words you don't know to save them as cards. Or pick words to learn from the beginner (A1) list.",
+      [el("a", { className: "btn primary", href: "/read", textContent: "Open the reader" }),
+       el("a", { className: "btn", href: "/library#levels", textContent: "Browse A1 words", onclick: () => localStorage.setItem("library-level", "A1") })]));
   } else {
-    big = "All caught up";
-    sub = upcoming.length ? `Next card due ${fromNow(upcoming[0])}${tomorrow > 1 ? `, ${tomorrow} in the next 24 hours` : ""}.` : "Nothing scheduled.";
-    actions = [el("a", { className: "btn", href: "/read", textContent: "Read something new" })];
+    // 1. Reviews of cards already studied: keep these up first.
+    if (reviews) {
+      panels.push(todayPanel("due", `${plural(reviews, "review")} due`, "Words you've studied, coming back just before you'd forget them.",
+        [el("a", { className: "btn primary", href: "/review?only=seen", textContent: "Start reviews" })]));
+    }
+    // 2. The next lesson on the path.
+    const current = path?.current && path.units[path.current[0]].lessons[path.current[1]];
+    if (current) {
+      const unit = path.units[path.current[0]];
+      const fresh = current.total - current.seen;
+      const href = current.type === "grammar" && !current.added ? "/lessons#path" : `/review?${new URLSearchParams({ chapter: current.chapter, lesson: current.lesson })}`;
+      const sub = current.type === "grammar" && !current.added
+        ? `Unit ${path.current[0] + 1} · ${unit.title} · grammar drills`
+        : `Unit ${path.current[0] + 1} · ${unit.title} · ${plural(fresh, "new word")}${current.seen ? `, ${current.seen} done` : ""}`;
+      panels.push(todayPanel(reviews ? "" : "next", `${current.icon} Up next: ${current.title}`, sub,
+        [el("a", { className: reviews ? "btn" : "btn primary", href, textContent: current.status === "new" ? "Start lesson" : "Continue lesson" }),
+         el("a", { className: "btn ghost", href: "/lessons#path", textContent: "See path" })]));
+    } else if (!reviews) {
+      panels.push(todayPanel("done", "All caught up", path ? "Every lesson on the path is done. Read something new to find more words." : "Nothing due right now.",
+        [el("a", { className: "btn", href: "/read", textContent: "Read something new" })]));
+    }
   }
-  const text = el("div", {}, el("p", { className: "today-big", textContent: big }), el("p", { className: "today-sub", textContent: sub }));
   const queued = offlineRatings().length;
-  if (queued) text.append(el("p", { className: "sync-note", textContent: `${plural(queued, "rating")} from an offline review waiting to sync. Open Review while connected to send them.` }));
-  today.replaceChildren(text, el("div", { className: "today-actions" }, ...actions));
+  if (queued) panels[0]?.querySelector("div").append(el("p", { className: "sync-note", textContent: `${plural(queued, "rating")} from an offline review waiting to sync. Open Review while connected to send them.` }));
+  today.replaceChildren(...panels);
 
-  $("#tile-review").textContent = due ? `${plural(due, "card")} due now` : "Nothing due right now";
+  $("#tile-review").textContent = reviews ? `${plural(reviews, "review")} due` : due ? `${plural(due, "card")} due, none studied yet` : "Nothing due right now";
   $("#tile-cards").textContent = cards.length ? `${plural(cards.length, "card")} saved` : "Nothing saved yet";
+}
+
+function todayPanel(kind, big, sub, actions) {
+  return el("section", { className: `panel today${kind ? ` ${kind}` : ""}` },
+    el("div", {}, el("p", { className: "today-big", textContent: big }), el("p", { className: "today-sub", textContent: sub })),
+    el("div", { className: "today-actions" }, ...actions),
+  );
 }
 
 function renderStats(cards) {
@@ -292,14 +313,12 @@ function renderStats(cards) {
 
 async function loadCards() {
   try {
-    const cards = await api("/cards/");
-    renderToday(cards);
+    const [cards, path] = await Promise.all([api("/cards/"), api("/api/path").catch(() => null)]);
+    renderToday(cards, path);
     renderStats(cards);
   } catch {
-    $("#today").replaceChildren(el("div", {},
-      el("p", { className: "today-big", textContent: "Can't reach the laptop" }),
-      el("p", { className: "today-sub", textContent: "If you've opened Review before, it can still run from the cards it saved." }),
-    ), el("div", { className: "today-actions" }, el("a", { className: "btn primary", href: "/review", textContent: "Open review" })));
+    $("#today").replaceChildren(todayPanel("", "Can't reach the laptop", "If you've opened Review before, it can still run from the cards it saved.",
+      [el("a", { className: "btn primary", href: "/review", textContent: "Open review" })]));
   }
 }
 

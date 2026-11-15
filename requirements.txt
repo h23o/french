@@ -4,3 +4,15 @@ httpx
 pydantic
 sqlalchemy
 uvicorn
+
+# Speaking practice (/speak). The rest of the app runs without these.
+# System requirement: ffmpeg (decodes the browser's recordings).
+# For a much smaller CPU-only torch, install it first with:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+espeakng-loader
+faster-whisper
+numpy
+phonemizer
+python-multipart
+torch
+transformers

@@ -61,6 +61,15 @@ async def open_audio_stream(text: str, voice: str, path: Path, speed: str = "nor
     return _save_while_streaming(first, chunks, path)
 
 
+async def synthesize(text: str, voice: str, speed: str = "normal") -> Path:
+    """Make sure the MP3 for this text is in the cache (synthesizing it if needed) and return its path."""
+    path = cache_path(text, voice, speed)
+    if not path.exists():
+        async for _ in await open_audio_stream(text, voice, path, speed):
+            pass
+    return path
+
+
 async def _save_while_streaming(first: bytes, chunks: AsyncIterator[bytes], path: Path) -> AsyncIterator[bytes]:
     # Write to a temp file and rename at the end, so a failed or abandoned
     # stream never leaves a truncated MP3 in the cache.

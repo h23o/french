@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="French Reader">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});</script>
+<title>Speak</title>
+<style>
+  :root {
+    --bg: #f6f6f3;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6a6a70;
+    --border: #dcdcd6;
+    --hover: #ecece6;
+    --accent: #2457d6;
+    --accent-text: #ffffff;
+    --danger: #b42318;
+    --known-bg: #d4eaff;
+    --known-text: #0b3a66;
+    --good-bg: #dcf2e1;
+    --good-text: #1a5c2b;
+    --minor-bg: #ffe8c2;
+    --minor-text: #6b3d00;
+    --bad-bg: #fde3e0;
+    --bad-text: #8a1c12;
+    --tutor-bg: #ffffff;
+    --user-bg: #2457d6;
+    --user-text: #ffffff;
+    --masc: #2563c9;
+    --fem: #c2307e;
+    --shadow: 0 10px 40px rgba(0, 0, 0, .14);
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416;
+      --surface: #1e1e21;
+      --text: #ececef;
+      --muted: #a2a2aa;
+      --border: #35353b;
+      --hover: #2a2a2f;
+      --accent: #7ea4ff;
+      --accent-text: #0d1a33;
+      --danger: #ff8a80;
+      --known-bg: #18395a;
+      --known-text: #d3e8ff;
+      --good-bg: #183d24;
+      --good-text: #c9f0d5;
+      --minor-bg: #4d3410;
+      --minor-text: #ffdcb3;
+      --bad-bg: #4a1f1b;
+      --bad-text: #ffd0ca;
+      --tutor-bg: #1e1e21;
+      --user-bg: #2b4fa8;
+      --user-text: #ffffff;
+      --masc: #7fb0ff;
+      --fem: #ff8cc8;
+      --shadow: 0 10px 40px rgba(0, 0, 0, .5);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 180px; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .top .back { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .top .back:hover { text-decoration: underline; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  select { font: inherit; font-size: .875rem; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
+
+  .hint { color: var(--muted); font-size: .875rem; margin: 0; }
+  .error { color: var(--danger); font-size: .875rem; margin: 0; }
+  .btn { font: inherit; font-size: .9375rem; font-weight: 600; border: 1px solid var(--border); border-radius: 10px; padding: 9px 16px; background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  .btn:focus-visible, .mic:focus-visible, .chip:focus-visible, .w:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Intro */
+  .intro { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; display: grid; gap: 14px; text-align: center; justify-items: center; }
+  .intro h2 { margin: 0; font: 600 1.5rem Georgia, serif; }
+  .intro p { margin: 0; color: var(--muted); max-width: 520px; }
+  .status-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .8125rem; color: var(--muted); text-align: left; }
+  .status-list .ok::before { content: "✓ "; color: var(--good-text); }
+  .status-list .warn::before { content: "! "; color: var(--danger); font-weight: 700; }
+  .status-list .wait::before { content: "… "; }
+  .status-list code { font-size: .75rem; background: var(--hover); padding: 1px 5px; border-radius: 4px; }
+  .vocab { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .vocab span { font: .875rem Georgia, serif; background: var(--known-bg); color: var(--known-text); padding: 2px 10px; border-radius: 999px; }
+
+  /* Chat */
+  .chat { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .msg { display: grid; gap: 6px; max-width: 88%; }
+  .msg.tutor { justify-self: start; }
+  .msg.user { justify-self: end; justify-items: end; }
+  .bubble { padding: 12px 14px; border-radius: 16px; overflow-wrap: anywhere; }
+  .tutor .bubble { background: var(--tutor-bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .user .bubble { background: var(--user-bg); color: var(--user-text); border-bottom-right-radius: 4px; font-size: 1.0625rem; }
+  .fr { font: 1.125rem/1.55 Georgia, "Iowan Old Style", serif; margin: 0; }
+  .w { font: inherit; color: inherit; background: none; border: 0; padding: 0 1px; border-radius: 4px; cursor: pointer; }
+  .w:hover { background: var(--hover); }
+  .w.known { box-shadow: inset 0 -2px 0 var(--accent); }
+  .w.active { background: var(--known-bg); color: var(--known-text); }
+  .feedback { margin: 0; font-size: .875rem; background: var(--minor-bg); color: var(--minor-text); border-radius: 12px; padding: 8px 12px; }
+  .feedback b { font-weight: 700; }
+  .correction { margin: 0; font-size: .875rem; color: var(--muted); }
+  .note { margin: 0; font-size: .75rem; color: var(--muted); font-style: italic; }
+  .correction .fr { font-size: 1rem; color: var(--text); }
+  .tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .chip { font: inherit; font-size: .8125rem; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; background: var(--surface); color: var(--text); cursor: pointer; }
+  .chip:hover, .chip.playing { border-color: var(--accent); color: var(--accent); }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .typing { color: var(--muted); font-style: italic; }
+
+  /* Scorecard */
+  .score { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; font-size: .8125rem; text-align: left; width: min(100%, 520px); }
+  .score-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .score-num { font-size: 1.125rem; font-weight: 700; }
+  .score-num.good { color: var(--good-text); } .score-num.ok { color: var(--minor-text); } .score-num.bad { color: var(--bad-text); }
+  .ipa { font-family: "Doulos SIL", "Charis SIL", "Noto Sans", system-ui, sans-serif; font-size: 1rem; letter-spacing: .02em; line-height: 1.9; }
+  .ipa .p { padding: 1px 1px; border-radius: 3px; }
+  .ipa .minor { background: var(--minor-bg); color: var(--minor-text); }
+  .ipa .wrong, .ipa .missing { background: var(--bad-bg); color: var(--bad-text); }
+  .ipa .missing { text-decoration: line-through; }
+  .ipa .gap { display: inline-block; width: .5em; }
+  .diffs { margin: 0; padding-left: 18px; }
+  .tips { background: var(--minor-bg); color: var(--minor-text); border-radius: 8px; padding: 6px 10px; }
+  .tips .label { color: inherit; opacity: .8; }
+  .tips p { margin: 2px 0 0; font-size: .875rem; }
+  .diffs .minor { color: var(--muted); }
+  .label { color: var(--muted); font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
+  /* Push-to-talk */
+  .dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); display: grid; justify-items: center; gap: 6px; }
+  .target-bar { display: flex; gap: 8px; align-items: center; font-size: .8125rem; background: var(--surface); border: 1px solid var(--accent); border-radius: 999px; padding: 4px 6px 4px 12px; max-width: min(100%, 560px); }
+  .target-bar .fr { font-size: .9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mic {
+    width: 84px; height: 84px; border-radius: 50%; border: 0;
+    background: var(--accent); color: var(--accent-text);
+    display: grid; place-items: center; cursor: pointer;
+    box-shadow: 0 6px 0 color-mix(in srgb, var(--accent) 55%, black), var(--shadow);
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .mic svg { width: 36px; height: 36px; }
+  .mic.recording { background: var(--danger); box-shadow: 0 0 0 10px color-mix(in srgb, var(--danger) 25%, transparent); transform: translateY(4px); animation: pulse 1s ease-in-out infinite; }
+  .mic:disabled { opacity: .5; cursor: progress; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 16px color-mix(in srgb, var(--danger) 15%, transparent); } }
+  .mic-hint { font-size: .8125rem; color: var(--muted); min-height: 1.3em; text-align: center; }
+
+  /* Word sheet */
+  .sheet { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 560px); max-height: 70vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px 16px 0 0; box-shadow: var(--shadow); padding: 16px 18px calc(18px + env(safe-area-inset-bottom)); z-index: 10; display: grid; gap: 10px; }
+  .sheet-head { display: flex; align-items: center; gap: 8px; }
+  .sheet-word { font: 600 1.5rem Georgia, serif; margin: 0; flex: 1; }
+  .sheet-word.g-m { color: var(--masc); } .sheet-word.g-f { color: var(--fem); }
+  .sheet-word .article { opacity: .65; font-weight: 400; }
+  .icon-btn { font-size: 1.4rem; line-height: 1; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 8px; }
+  .sheet h3 { margin: 4px 0 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .sheet ol { margin: 0; padding-left: 20px; font-size: .9375rem; }
+  .sheet form { display: grid; gap: 8px; }
+  .sheet input { font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+
+  @media (prefers-reduced-motion: reduce) { .mic.recording { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <a class="back" href="/">← Home</a>
+    <h1>Speak</h1>
+    <select id="level" aria-label="Your level">
+      <option value="A1">A1 · Beginner</option>
+      <option value="A2" selected>A2 · Elementary</option>
+      <option value="B1">B1 · Intermediate</option>
+    </select>
+  </header>
+
+  <section id="intro" class="intro">
+    <h2>Parlons français</h2>
+    <p>Chat out loud with a French tutor. Hold the microphone to speak. After each turn you'll see what it heard, a pronunciation score from your actual sounds, and tips. It brings in words from your deck.</p>
+    <ul id="status" class="status-list"><li class="wait">Checking the tutor and speech models…</li></ul>
+    <button id="start" class="btn primary" type="button">Start conversation</button>
+    <p id="start-error" class="error" hidden></p>
+  </section>
+
+  <section id="session" hidden>
+    <div id="vocab" class="vocab" aria-label="Words from your deck in this conversation"></div>
+    <ol id="chat" class="chat" aria-live="polite" style="margin-top: 14px"></ol>
+  </section>
+</main>
+
+<div id="dock" class="dock" hidden>
+  <div id="target-bar" class="target-bar" hidden>
+    <span>🎯 Repeat:</span><span id="target-text" class="fr" lang="fr"></span>
+    <button id="target-clear" class="chip" type="button" aria-label="Stop repeating">×</button>
+  </div>
+  <button id="mic" class="mic" type="button" aria-label="Hold to talk">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/></svg>
+  </button>
+  <p id="mic-hint" class="mic-hint">Hold to talk · or hold Space</p>
+</div>
+
+<aside id="sheet" class="sheet" hidden aria-labelledby="sheet-word"></aside>
+
+<script src="/speak.js"></script>
+</body>
+</html>

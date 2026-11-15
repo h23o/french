@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="French Reader">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});</script>
+<title>Lessons</title>
+<style>
+  :root {
+    --bg: #f6f6f3;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6a6a70;
+    --border: #dcdcd6;
+    --hover: #ecece6;
+    --accent: #2457d6;
+    --accent-text: #ffffff;
+    --danger: #b42318;
+    --due-bg: #ffd49e;
+    --due-text: #5e2f00;
+    --meter: #3f8f5a;
+    --meter-light: #a9d5b6;
+    --masc: #2563c9;
+    --fem: #c2307e;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416;
+      --surface: #1e1e21;
+      --text: #ececef;
+      --muted: #a2a2aa;
+      --border: #35353b;
+      --hover: #2a2a2f;
+      --accent: #7ea4ff;
+      --accent-text: #0d1a33;
+      --danger: #ff8a80;
+      --due-bg: #5a3311;
+      --due-text: #ffdcb3;
+      --meter: #5cb87a;
+      --meter-light: #2c5a3b;
+      --masc: #7fb0ff;
+      --fem: #ff8cc8;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 48px; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .top .back { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .top .back:hover { text-decoration: underline; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  .pill { font-weight: 600; font-size: .9375rem; text-decoration: none; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); white-space: nowrap; }
+  .pill:hover { border-color: var(--accent); }
+  .pill.has-due { background: var(--due-bg); border-color: var(--due-bg); color: var(--due-text); }
+
+  .tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .tabs button { flex: 1 1 auto; font: inherit; font-weight: 600; padding: 10px 8px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+  .hint { color: var(--muted); font-size: .875rem; margin: 0; }
+  .error { color: var(--danger); font-size: .875rem; margin: 0; }
+  .summary { margin-bottom: 16px; }
+
+  .btn { font: inherit; font-size: .875rem; font-weight: 600; border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn.due { background: var(--due-bg); border-color: var(--due-bg); color: var(--due-text); }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  .btn:focus-visible, .tabs button:focus-visible, summary:focus-visible, .lesson-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .meter { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; display: flex; }
+  .meter .learned { background: var(--meter); }
+  .meter .started { background: var(--meter-light); }
+
+  /* Chapters */
+  details.chapter { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+  details.chapter > summary { list-style: none; cursor: pointer; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; }
+  details.chapter > summary::-webkit-details-marker { display: none; }
+  .chapter-name { font-weight: 700; font-size: 1.0625rem; }
+  .chapter-name::before { content: "▸ "; color: var(--muted); font-weight: 400; }
+  details[open] > summary .chapter-name::before { content: "▾ "; }
+  .chapter-stats { font-size: .8125rem; color: var(--muted); text-align: right; }
+  .chapter-stats .due { color: var(--due-text); background: var(--due-bg); border-radius: 999px; padding: 1px 8px; font-weight: 600; margin-left: 6px; }
+  summary .meter { grid-column: 1 / -1; }
+
+  .lessons { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+  .lesson { padding: 12px 16px; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; }
+  .lesson + .lesson { border-top: 1px solid var(--border); }
+  .lesson-name { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; color: var(--text); text-align: left; cursor: pointer; }
+  .lesson-name:hover { color: var(--accent); }
+  .lesson-sub { font-size: .8125rem; color: var(--muted); }
+  .lesson-preview { grid-column: 1; font: .9375rem Georgia, serif; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lesson-actions { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; }
+  .lesson .meter { grid-column: 1 / -1; }
+  .words { grid-column: 1 / -1; list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: .9375rem; }
+  .words li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .words .fr { font: 600 1rem Georgia, serif; }
+  .words .ipa, .words .en { color: var(--muted); font-size: .8125rem; }
+  .g-m { color: var(--masc); }
+  .g-f { color: var(--fem); }
+
+  /* Grammar */
+  .grammar { display: grid; gap: 10px; }
+  .g-lesson { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; }
+  .g-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .g-title { font-weight: 700; margin: 0; font-size: 1.0625rem; }
+  .g-rule { margin: 0; font-size: .9375rem; }
+  .g-verbs { margin: 0; font: italic .9375rem Georgia, serif; color: var(--muted); }
+  .g-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* ---- Path ---- */
+  .path-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .unit { margin-bottom: 28px; }
+  .unit-banner { background: var(--accent); color: var(--accent-text); border-radius: 14px; padding: 14px 18px; display: grid; gap: 2px; margin-bottom: 18px; }
+  .unit.done .unit-banner { background: var(--meter); }
+  .unit.later .unit-banner { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+  .unit-kicker { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
+  .unit-title { font-size: 1.25rem; font-weight: 700; margin: 0; }
+  .unit-desc { font-size: .875rem; margin: 0; opacity: .9; }
+  .nodes { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; justify-items: center; }
+  .node-wrap { display: grid; justify-items: center; gap: 6px; width: 100%; }
+  .node {
+    --size: 68px;
+    width: var(--size); height: var(--size);
+    border-radius: 50%;
+    border: 0;
+    display: grid; place-items: center;
+    font-size: 1.75rem;
+    cursor: pointer;
+    position: relative;
+    background: var(--hover);
+    box-shadow: 0 5px 0 var(--border);
+    transform: translateX(var(--shift, 0));
+    transition: transform .1s;
+  }
+  .node:active { transform: translateX(var(--shift, 0)) translateY(3px); box-shadow: 0 2px 0 var(--border); }
+  .node:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+  .node.started { background: var(--meter-light); box-shadow: 0 5px 0 var(--meter); }
+  .node.done { background: var(--meter); box-shadow: 0 5px 0 color-mix(in srgb, var(--meter) 60%, black); }
+  .node.mastered { background: #f2c94c; box-shadow: 0 5px 0 #c99a1a; }
+  .node.current { --size: 80px; background: var(--accent); box-shadow: 0 5px 0 color-mix(in srgb, var(--accent) 60%, black), 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .node .badge-mark { position: absolute; right: -4px; bottom: -2px; font-size: .9rem; background: var(--surface); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .node-label { font-size: .8125rem; font-weight: 600; text-align: center; max-width: 180px; transform: translateX(var(--shift, 0)); }
+  .node-label .sub { display: block; font-weight: 400; color: var(--muted); font-size: .75rem; }
+  .start-bubble { font-size: .75rem; font-weight: 800; letter-spacing: .06em; color: var(--accent); background: var(--surface); border: 2px solid var(--accent); border-radius: 10px; padding: 3px 10px; transform: translateX(var(--shift, 0)); animation: bob 1.4s ease-in-out infinite; }
+  @keyframes bob { 50% { translate: 0 -4px; } }
+  .node-card { width: min(100%, 420px); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; display: grid; gap: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
+  .node-card h3 { margin: 0; font-size: 1.0625rem; }
+  .node-card .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .node-card .btn { padding: 8px 14px; }
+  @media (prefers-reduced-motion: reduce) { .start-bubble { animation: none; } }
+
+  @media (max-width: 520px) {
+    .lesson { grid-template-columns: 1fr; }
+    .lesson-actions { grid-row: auto; grid-column: 1; }
+    .lesson-preview { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <a class="back" href="/">← Home</a>
+    <h1>Lessons</h1>
+    <a id="review-link" class="pill" href="/review">Review</a>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="path" aria-selected="true">Path</button>
+    <button type="button" role="tab" data-tab="vocab" aria-selected="false">Vocabulary</button>
+    <button type="button" role="tab" data-tab="grammar" aria-selected="false">Grammar</button>
+  </nav>
+
+  <p id="status" class="error" hidden></p>
+
+  <section id="tab-path" role="tabpanel">
+    <div class="path-top">
+      <p id="path-summary" class="hint">Loading…</p>
+      <a id="path-reviews" class="btn due" href="/review?only=seen" hidden></a>
+    </div>
+    <div id="path"></div>
+  </section>
+
+  <section id="tab-vocab" role="tabpanel" hidden>
+    <p id="vocab-summary" class="hint summary">Loading…</p>
+    <div id="chapters"></div>
+  </section>
+
+  <section id="tab-grammar" role="tabpanel" hidden>
+    <p class="hint summary">Conjugation drills: real sentences from Tatoeba with the verb blanked out. Add a lesson to make its cards, one per verb and person, then study them like any other lesson.</p>
+    <div id="grammar" class="grammar"></div>
+  </section>
+</main>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+const ARTICLES = { m: "un", f: "une", mf: "un/une" };
+const VOCAB_CHAPTERS = ["Nouns", "Verbs", "Adjectives", "Adverbs", "Pronouns", "Articles & determiners", "Prepositions", "Conjunctions", "Numbers", "Expressions", "Phrases", "Other"];
+const LEARNED_DAYS = 21; // a card counts as learned once its next review is three weeks out
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, { ...options, headers: options.body ? { "Content-Type": "application/json" } : undefined });
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) throw new Error(typeof body?.detail === "string" ? body.detail : `Request failed (${resp.status})`);
+  return body;
+}
+
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+const isDue = (c) => new Date(c.next_review) <= Date.now();
+const studyUrl = (chapter, lesson, practice = false) =>
+  `/review?${new URLSearchParams({ chapter, lesson, ...(practice ? { practice: 1 } : {}) })}`;
+
+function stats(cards) {
+  return {
+    total: cards.length,
+    due: cards.filter(isDue).length,
+    learned: cards.filter((c) => c.interval >= LEARNED_DAYS).length,
+    started: cards.filter((c) => c.repetitions > 0 && c.interval < LEARNED_DAYS).length,
+  };
+}
+
+// Dark green: learned. Light green: being learned. Grey: not started.
+function meter({ total, learned, started }) {
+  const pct = (n) => `${total ? (100 * n) / total : 0}%`;
+  return el("div", { className: "meter", title: `${learned} learned · ${started} in progress · ${total - learned - started} not started` },
+    el("div", { className: "learned", style: `width: ${pct(learned)}` }),
+    el("div", { className: "started", style: `width: ${pct(started)}` }),
+  );
+}
+
+function genderClass(c) {
+  return c.gender === "m" || c.gender === "f" ? `g-${c.gender}` : "";
+}
+
+function studyButtons(chapter, lesson, s) {
+  return [
+    s.due
+      ? el("a", { className: "btn due", href: studyUrl(chapter, lesson), textContent: `Study ${s.due}` })
+      : el("span", { className: "hint", textContent: "Nothing due" }),
+    el("a", { className: "btn", href: studyUrl(chapter, lesson, true), title: "Go through every card in the lesson; ratings aren't saved", textContent: "Practice" }),
+  ];
+}
+
+async function refreshDueCount(cards) {
+  const due = cards.filter(isDue).length;
+  const link = $("#review-link");
+  link.textContent = due ? `Review · ${due} due` : "Review";
+  link.classList.toggle("has-due", due > 0);
+}
+
+// ---- Tabs ----
+
+function showTab(name) {
+  if (!["path", "vocab", "grammar"].includes(name)) name = "path";
+  document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+  for (const tab of ["path", "vocab", "grammar"]) $(`#tab-${tab}`).hidden = tab !== name;
+  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+}
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+
+// ---- Vocabulary ----
+
+function lessonRow(chapter, name, cards) {
+  // Most frequent first, the order they were added in.
+  cards.sort((a, b) => a.id - b.id);
+  const s = stats(cards);
+  const li = el("li", { className: "lesson" });
+  const nameBtn = el("button", { type: "button", className: "lesson-name", textContent: name, ariaExpanded: "false" });
+  const preview = el("div", { className: "lesson-preview", lang: "fr" },
+    ...cards.slice(0, 8).flatMap((c, i) => [...(i ? [", "] : []), el("span", { className: genderClass(c), textContent: c.word })]),
+    cards.length > 8 ? "…" : "");
+  const words = el("ul", { className: "words", hidden: true });
+  nameBtn.addEventListener("click", () => {
+    if (!words.childElementCount) {
+      words.append(...cards.map((c) => el("li", {},
+        el("span", { className: `fr ${genderClass(c)}`, lang: "fr", textContent: ARTICLES[c.gender] && c.gender !== "mf" ? `${ARTICLES[c.gender]} ${c.word}` : c.word }),
+        ...(c.ipa ? [el("span", { className: "ipa", textContent: c.ipa })] : []),
+        el("span", { className: "en", textContent: c.translation }),
+      )));
+    }
+    words.hidden = !words.hidden;
+    preview.hidden = !words.hidden;
+    nameBtn.setAttribute("aria-expanded", String(!words.hidden));
+  });
+  li.append(
+    el("div", {}, nameBtn, " ", el("span", { className: "lesson-sub", textContent: `· ${plural(s.total, "card")}${s.learned ? ` · ${s.learned} learned` : ""}` })),
+    el("div", { className: "lesson-actions" }, ...studyButtons(chapter, name, s)),
+    preview,
+    words,
+    meter(s),
+  );
+  return li;
+}
+
+function renderVocab(cards) {
+  const vocab = cards.filter((c) => c.kind === null);
+  const byChapter = new Map();
+  for (const c of vocab) {
+    const chapter = c.chapter ?? "Other";
+    if (!byChapter.has(chapter)) byChapter.set(chapter, new Map());
+    const lessons = byChapter.get(chapter);
+    const lesson = c.lesson ?? "My words";
+    if (!lessons.has(lesson)) lessons.set(lesson, []);
+    lessons.get(lesson).push(c);
+  }
+  const chapters = [...byChapter.keys()].sort((a, b) => (VOCAB_CHAPTERS.indexOf(a) + 1 || 99) - (VOCAB_CHAPTERS.indexOf(b) + 1 || 99));
+  const lessonCount = [...byChapter.values()].reduce((n, l) => n + l.size, 0);
+  $("#vocab-summary").textContent = vocab.length
+    ? `${plural(vocab.length, "card")} in ${plural(lessonCount, "lesson")}. Expand a chapter, tap a lesson to see its words, then study what's due or practise the whole lesson.`
+    : "No vocabulary cards yet. Save words in the reader or the Library and they'll be sorted into lessons here.";
+
+  const open = new Set(JSON.parse(sessionStorage.getItem("lessons-open") ?? "[]"));
+  $("#chapters").replaceChildren(...chapters.map((chapter) => {
+    const lessons = byChapter.get(chapter);
+    const order = (cards) => cards[0].lesson_order ?? 0;
+    const names = [...lessons.keys()].sort((a, b) => order(lessons.get(a)) - order(lessons.get(b)) || a.localeCompare(b, "en", { numeric: true }));
+    const all = [...lessons.values()].flat();
+    const s = stats(all);
+    const details = el("details", { className: "chapter", open: open.has(chapter) },
+      el("summary", {},
+        el("span", { className: "chapter-name", textContent: chapter }),
+        el("span", { className: "chapter-stats" }, `${plural(names.length, "lesson")} · ${plural(s.total, "card")}`,
+          ...(s.due ? [el("span", { className: "due", textContent: `${s.due} due` })] : [])),
+        meter(s),
+      ),
+      el("ul", { className: "lessons" }, ...names.map((name) => lessonRow(chapter, name, lessons.get(name)))),
+    );
+    // Remember which chapters were open when coming back from a study session.
+    details.addEventListener("toggle", () => {
+      details.open ? open.add(chapter) : open.delete(chapter);
+      sessionStorage.setItem("lessons-open", JSON.stringify([...open]));
+    });
+    return details;
+  }));
+}
+
+// ---- Grammar ----
+
+function renderGrammar(lessons, cards) {
+  const drills = cards.filter((c) => c.kind === "conjugation");
+  $("#grammar").replaceChildren(...lessons.map((lesson) => {
+    const mine = drills.filter((c) => c.lesson === lesson.title);
+    const s = stats(mine);
+    const add = el("button", { type: "button", className: mine.length ? "btn" : "btn primary", textContent: mine.length ? "Add missing drills" : "Add drills" });
+    const note = el("span", { className: "hint" });
+    add.addEventListener("click", async () => {
+      add.disabled = true;
+      // About 6 sentence searches per verb, a couple of seconds each.
+      note.textContent = `Finding example sentences for ${plural(lesson.verbs.length, "verb")}… this can take ${lesson.verbs.length > 4 ? "a couple of minutes" : "about a minute"}.`;
+      note.className = "hint";
+      try {
+        const result = await api(`/api/grammar/${lesson.id}`, { method: "POST" });
+        note.textContent = `Added ${plural(result.added, "drill")}.` + (result.missing.length ? ` No sentence found for: ${result.missing.join(", ")}.` : "");
+        await load(); // redraw with the new cards
+      } catch (err) {
+        note.textContent = `Couldn't add drills: ${err.message}`;
+        note.className = "error";
+        add.disabled = false;
+      }
+    });
+    return el("article", { className: "g-lesson" },
+      el("div", { className: "g-head" },
+        el("h2", { className: "g-title", textContent: lesson.title }),
+        el("span", { className: "lesson-sub", textContent: mine.length ? `${plural(s.total, "drill")}${s.learned ? ` · ${s.learned} learned` : ""}` : "Not added yet" }),
+      ),
+      el("p", { className: "g-rule", lang: "en", textContent: lesson.rule }),
+      el("p", { className: "g-verbs", lang: "fr", textContent: lesson.verbs.join(", ") }),
+      ...(mine.length ? [meter(s)] : []),
+      el("div", { className: "g-actions" }, ...(mine.length ? studyButtons("Grammar", lesson.title, s) : []), add, note),
+    );
+  }));
+}
+
+// ---- Path ----
+
+const STATUS_TEXT = { new: "Not started", started: "In progress", done: "Done", mastered: "Mastered" };
+
+// Make a grammar lesson's drills, then go and study them.
+async function startGrammar(lesson, note, button) {
+  button.disabled = true;
+  note.textContent = "Finding example sentences… this can take a minute or two.";
+  note.className = "hint";
+  try {
+    await api(`/api/grammar/${lesson.grammar_id}`, { method: "POST" });
+    location.href = studyUrl("Grammar", lesson.lesson);
+  } catch (err) {
+    note.textContent = `Couldn't add drills: ${err.message}`;
+    note.className = "error";
+    button.disabled = false;
+  }
+}
+
+function nodeCard(lesson, isCurrent) {
+  const note = el("span", { className: "hint" });
+  const actions = [];
+  const fresh = lesson.total - lesson.seen;
+  if (lesson.type === "grammar" && !lesson.added) {
+    const start = el("button", { type: "button", className: "btn primary", textContent: "Start lesson" });
+    start.addEventListener("click", () => startGrammar(lesson, note, start));
+    actions.push(start);
+  } else if (lesson.status === "new" || lesson.status === "started") {
+    actions.push(el("a", { className: "btn primary", href: studyUrl(lesson.chapter, lesson.lesson), textContent: lesson.status === "new" ? "Start lesson" : `Continue (${fresh} new)` }));
+    actions.push(el("a", { className: "btn", href: studyUrl(lesson.chapter, lesson.lesson, true), textContent: "Practice" }));
+  } else {
+    if (lesson.due) actions.push(el("a", { className: "btn due", href: studyUrl(lesson.chapter, lesson.lesson), textContent: `Review ${lesson.due} due` }));
+    actions.push(el("a", { className: lesson.due ? "btn" : "btn primary", href: studyUrl(lesson.chapter, lesson.lesson, true), textContent: "Practice" }));
+  }
+  const detail = lesson.type === "grammar" && !lesson.added
+    ? "Conjugation drills from real sentences."
+    : `${plural(lesson.total, lesson.type === "grammar" ? "drill" : "word")} · ${lesson.seen} studied · ${lesson.mastered} mastered`;
+  return el("div", { className: "node-card" },
+    el("h3", { textContent: `${lesson.icon} ${lesson.title}` }),
+    el("p", { className: "hint", textContent: `${isCurrent ? "Up next · " : ""}${STATUS_TEXT[lesson.status]} · ${detail}` }),
+    el("div", { className: "row" }, ...actions, note),
+  );
+}
+
+let openCard = null;
+
+function renderPath(path) {
+  const [cu, cl] = path.current ?? [-1, -1];
+  const lessons = path.units.flatMap((u) => u.lessons);
+  const done = lessons.filter((l) => l.status === "done" || l.status === "mastered").length;
+  $("#path-summary").textContent = path.current
+    ? `${done} of ${plural(lessons.length, "lesson")} done. Up next: ${path.units[cu].lessons[cl].title} (unit ${cu + 1}).`
+    : `All ${plural(lessons.length, "lesson")} done. Keep up your reviews!`;
+  const reviews = $("#path-reviews");
+  reviews.hidden = !path.reviews_due;
+  reviews.textContent = `Review ${path.reviews_due} due`;
+  reviews.title = "Cards you've already studied that are due again";
+
+  let index = 0; // across the whole path, for the zig-zag
+  $("#path").replaceChildren(...path.units.map((unit, u) => {
+    const unitDone = unit.lessons.every((l) => l.status === "done" || l.status === "mastered");
+    const section = el("section", { className: `unit${unitDone ? " done" : u > cu && cu !== -1 ? " later" : ""}` },
+      el("div", { className: "unit-banner" },
+        el("span", { className: "unit-kicker", textContent: `Unit ${u + 1} · ${unit.lessons.filter((l) => l.status === "done" || l.status === "mastered").length}/${unit.lessons.length}` }),
+        el("h2", { className: "unit-title", textContent: unit.title }),
+        el("p", { className: "unit-desc", textContent: unit.description }),
+      ),
+    );
+    const list = el("ol", { className: "nodes" });
+    unit.lessons.forEach((lesson, l) => {
+      const isCurrent = u === cu && l === cl;
+      const shift = `${Math.round(Math.sin(index++ * 0.9) * 70)}px`;
+      const wrap = el("li", { className: "node-wrap", style: `--shift: ${shift}` });
+      const node = el("button", { type: "button", className: `node ${lesson.status}${isCurrent ? " current" : ""}`, title: `${lesson.title}: ${STATUS_TEXT[lesson.status]}` },
+        el("span", { ariaHidden: "true", textContent: lesson.icon }));
+      if (lesson.status === "done") node.append(el("span", { className: "badge-mark", textContent: "✓" }));
+      if (lesson.status === "mastered") node.append(el("span", { className: "badge-mark", textContent: "👑" }));
+      node.setAttribute("aria-label", `${lesson.title}, ${STATUS_TEXT[lesson.status]}`);
+      if (isCurrent) wrap.append(el("span", { className: "start-bubble", textContent: lesson.status === "new" ? "START" : "CONTINUE" }));
+      wrap.append(node, el("span", { className: "node-label" }, lesson.title,
+        el("span", { className: "sub", textContent: lesson.type === "grammar" && !lesson.added ? "Grammar" : `${lesson.seen}/${lesson.total}` })));
+      node.addEventListener("click", () => {
+        const wasOpen = openCard?.parentElement === wrap;
+        openCard?.remove();
+        openCard = null;
+        if (!wasOpen) {
+          openCard = nodeCard(lesson, isCurrent);
+          wrap.append(openCard);
+        }
+      });
+      if (isCurrent) {
+        openCard = nodeCard(lesson, true);
+        wrap.append(openCard);
+        wrap.dataset.current = "";
+      }
+      list.append(wrap);
+    });
+    section.append(list);
+    return section;
+  }));
+}
+
+async function load() {
+  try {
+    const [cards, lessons, path] = await Promise.all([api("/cards/"), api("/api/grammar"), api("/api/path")]);
+    const first = !$("#path").childElementCount;
+    renderPath(path);
+    if (first && !$("#tab-path").hidden) $("[data-current]")?.scrollIntoView({ block: "center" });
+    renderVocab(cards);
+    renderGrammar(lessons, cards);
+    refreshDueCount(cards);
+  } catch (err) {
+    $("#status").textContent = `Couldn't load lessons: ${err.message}`;
+    $("#status").hidden = false;
+  }
+}
+
+showTab(location.hash.slice(1));
+load();
+</script>
+</body>
+</html>

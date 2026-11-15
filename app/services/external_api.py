@@ -9,13 +9,19 @@ Besides definitions, the Free Dictionary data gives us:
   - gender: noun senses are tagged "masculine" / "feminine"
   - inflected forms: plurals, adjective agreement, full verb conjugation tables
 The Wiktionary fallback only provides definitions.
+
+Phrases and sentences the dictionary doesn't have get a machine translation from
+MyMemory (mymemory.translated.net), which is free without a key up to a daily limit.
 """
 
 import asyncio
 import html
+import json
 import logging
+import functools
 import re
 import unicodedata
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -27,6 +33,7 @@ logger = logging.getLogger(__name__)
 FREE_DICTIONARY_URL = "https://freedictionaryapi.com/api/v1/entries/fr/{word}"
 WIKTIONARY_URL = "https://en.wiktionary.org/api/rest_v1/page/definition/{word}"
 TATOEBA_URL = "https://api.tatoeba.org/v1/sentences"
+MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 
 # Wikimedia rejects requests without a descriptive User-Agent.
 HEADERS = {"User-Agent": "french-srs/0.1 (personal vocabulary app)"}
@@ -57,6 +64,26 @@ class ExternalAPIError(Exception):
 
 def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(headers=HEADERS, timeout=TIMEOUT, follow_redirects=True)
+
+
+# The free APIs rate-limit (429), so every request to a host shares a small concurrency limit,
+# and a 429 waits (Retry-After, or a growing delay) and tries again.
+PER_HOST = 2
+RETRIES = 4
+_host_limits: dict[str, asyncio.Semaphore] = {}
+
+
+async def _get(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Response:
+    host = httpx.URL(url).host
+    limit = _host_limits.setdefault(host, asyncio.Semaphore(PER_HOST))
+    for attempt in range(RETRIES + 1):
+        async with limit:
+            resp = await client.get(url, **kwargs)
+        if resp.status_code != 429 or attempt == RETRIES:
+            return resp
+        retry_after = resp.headers.get("Retry-After", "")
+        await asyncio.sleep(min(float(retry_after), 30) if retry_after.isdigit() else 2 ** attempt)
+    return resp
 
 
 def _strip_html(text: str) -> str:
@@ -134,6 +161,15 @@ def _forms(entries: list[dict]) -> list[str]:
     return forms
 
 
+def _ipa(entries: list[dict]) -> str:
+    """The first IPA transcription ("/mɛ.zɔ̃/"), or "" if there is none."""
+    for entry in entries:
+        for pron in entry.get("pronunciations") or []:
+            if pron.get("type") == "ipa" and pron.get("text"):
+                return pron["text"]
+    return ""
+
+
 def _primary_definition(sense: dict) -> str | None:
     """The sense's definition, or None for a bare inflection ("feminine singular of beau" is a poor translation).
 
@@ -160,11 +196,12 @@ def _parse_free_dictionary(entries: list[dict], word: str) -> dict:
         "gender": _gender(entries),
         "base_forms": _base_forms(entries, word),
         "forms": _forms(entries),
+        "ipa": _ipa(entries),
     }
 
 
 async def _free_dictionary_entries(client: httpx.AsyncClient, word: str) -> list[dict]:
-    resp = await client.get(FREE_DICTIONARY_URL.format(word=quote(word, safe="")))
+    resp = await _get(client, FREE_DICTIONARY_URL.format(word=quote(word, safe="")))
     resp.raise_for_status()
     # Unknown words come back as 200 with an empty "entries" list.
     return [
@@ -175,7 +212,7 @@ async def _free_dictionary_entries(client: httpx.AsyncClient, word: str) -> list
 
 
 async def _wiktionary(client: httpx.AsyncClient, word: str) -> dict:
-    resp = await client.get(WIKTIONARY_URL.format(word=quote(word, safe="")))
+    resp = await _get(client, WIKTIONARY_URL.format(word=quote(word, safe="")))
     if resp.status_code == 404:
         return _empty_entry()
     resp.raise_for_status()
@@ -214,7 +251,7 @@ async def fetch_word_info(word: str) -> dict | None:
     except UPSTREAM_ERRORS as exc:
         logger.warning("Couldn't fetch forms for %r: %r", word, exc)
         return None
-    return {"gender": _gender(entries), "forms": _forms(entries)}
+    return {"gender": _gender(entries), "forms": _forms(entries), "ipa": _ipa(entries)}
 
 
 # ---- Phrase alternatives ----
@@ -381,14 +418,18 @@ async def fetch_conjugation(verb: str) -> dict | None:
 # ---- Tatoeba ----
 
 
-async def fetch_examples(client: httpx.AsyncClient, word: str) -> list[dict]:
+async def fetch_examples(
+    client: httpx.AsyncClient, word: str, count: int = EXAMPLE_COUNT, word_count: str = "5-12", exact: bool = False
+) -> list[dict]:
+    """Example sentences containing `word`. exact=True matches only those exact forms ("nous finissons",
+    not "nous finirons"), which Tatoeba writes as "=nous =finissons"."""
     params = {
         # Quotes make multi-word lookups ("il y a") an exact-phrase search instead of "all of these words".
-        "q": f'"{word}"' if " " in word else word,
+        "q": f'"{" ".join("=" + w for w in word.split())}"' if exact else f'"{word}"' if " " in word else word,
         "lang": "fra",
         "sort": "relevance",
-        "limit": EXAMPLE_CANDIDATES,
-        "word_count": "5-12",  # skip one-word fragments like "Maison !"
+        "limit": max(EXAMPLE_CANDIDATES, count),
+        "word_count": word_count,  # skip one-word fragments like "Maison !"
         "is_unapproved": "no",
         "is_orphan": "no",
         "trans:lang": "eng",
@@ -396,7 +437,7 @@ async def fetch_examples(client: httpx.AsyncClient, word: str) -> list[dict]:
         "showtrans": "matching",
     }
     try:
-        resp = await client.get(TATOEBA_URL, params=params)
+        resp = await _get(client, TATOEBA_URL, params=params)
         resp.raise_for_status()
         examples = []
         for sentence in resp.json().get("data", []):
@@ -410,10 +451,60 @@ async def fetch_examples(client: httpx.AsyncClient, word: str) -> list[dict]:
 
     exact = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.IGNORECASE)
     examples.sort(key=lambda ex: not exact.search(ex["french"]))  # stable: keeps relevance order
-    return examples[:EXAMPLE_COUNT]
+    return examples[:count]
+
+
+async def fetch_sentence_translation(sentence: str) -> str | None:
+    """English for a French sentence from Tatoeba ("" if it isn't there), or None if Tatoeba is unreachable."""
+    target = " ".join(unicodedata.normalize("NFC", sentence).split())
+    try:
+        async with _client() as client:
+            examples = await fetch_examples(client, target, count=10, word_count="1-60")
+    except ExternalAPIError as exc:
+        logger.warning("%s", exc)
+        return None
+    same = lambda s: " ".join(unicodedata.normalize("NFC", s).split()).replace("’", "'")
+    return next((ex["english"] for ex in examples if same(ex["french"]) == same(target)), "")
+
+
+# ---- Machine translation ----
+
+_translations: dict[tuple[str, str, str], str] = {}  # the same text always translates the same way
+
+
+async def translate(text: str, source: str = "fr", target: str = "en") -> str:
+    """Machine translation of a phrase or sentence (MyMemory takes up to 500 bytes)."""
+    text = " ".join(unicodedata.normalize("NFC", text).split())
+    key = (text, source, target)
+    if key in _translations:
+        return _translations[key]
+    try:
+        async with _client() as client:
+            resp = await _get(client, MYMEMORY_URL, params={"q": text, "langpair": f"{source}|{target}"})
+        resp.raise_for_status()
+        data = resp.json()
+        status = int(data.get("responseStatus") or 0)
+        translated = html.unescape(data["responseData"]["translatedText"] or "").strip()
+    except UPSTREAM_ERRORS as exc:
+        raise ExternalAPIError(f"Translation failed: {exc!r}") from exc
+    # Errors (including the daily limit) come back as 200 with the message in place of the translation.
+    if status != 200 or data.get("quotaFinished") or translated.startswith("MYMEMORY WARNING") or not translated:
+        raise ExternalAPIError(data.get("responseDetails") or translated or "no translation returned")
+    _translations[key] = translated
+    return translated
 
 
 # ---- Combined lookup ----
+
+# Hand-written translations for words whose dictionary definition is a description rather than
+# a translation ("vous": "the plural personal pronoun in the second person") or the wrong sense.
+TRANSLATIONS_PATH = Path(__file__).resolve().parent.parent / "data" / "translations.json"
+
+
+@functools.cache
+def translation_overrides() -> dict[str, str]:
+    return json.loads(TRANSLATIONS_PATH.read_text(encoding="utf-8"))
+
 
 
 async def lookup_word(word: str) -> dict:
@@ -443,9 +534,10 @@ async def lookup_word(word: str) -> dict:
     return {
         "word": word,
         "part_of_speech": entry["part_of_speech"],
-        "definition": entry["definition"],
+        "definition": translation_overrides().get(word.lower(), entry["definition"]),
         "gender": entry["gender"],
         "base_forms": entry["base_forms"],
         "meanings": entry["meanings"],
         "examples": examples,
+        "ipa": entry.get("ipa", ""),
     }

@@ -21,6 +21,23 @@ class Card(Base):
     # Multi-word cards only: per-token alternatives ("avoir besoin de" -> [[avoir, ai, as, a, …], [besoin], [de, d']]).
     phrase_forms: Mapped[list[list[str]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
+    # Pronunciation and the example sentence's English, from the dictionary and Tatoeba.
+    # NULL means not fetched yet; "" means none was found.
+    ipa: Mapped[str | None] = mapped_column(String, nullable=True)
+    example_translation: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    # Where the card sits on the Lessons page ("Nouns" › "Food & drink"), see app/services/topics.py.
+    chapter: Mapped[str | None] = mapped_column(String, nullable=True)
+    lesson: Mapped[str | None] = mapped_column(String, nullable=True)
+    lesson_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # NULL for vocabulary; "conjugation" for grammar drills, which the reader doesn't match against text.
+    kind: Mapped[str | None] = mapped_column(String, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)  # explanation shown on the back
+
+    # When the card was last reviewed; NULL means it's new (never studied).
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     # SM-2 state
     repetitions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     interval: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # days

@@ -33,6 +33,8 @@
     --range-bg: #d9e4ff;
     --danger: #b42318;
     --shadow: 0 10px 40px rgba(0, 0, 0, .14);
+    --masc: #2563c9;
+    --fem: #c2307e;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -54,6 +56,8 @@
       --range-bg: #24345e;
       --danger: #ff8a80;
       --shadow: 0 10px 40px rgba(0, 0, 0, .5);
+      --masc: #7fb0ff;
+      --fem: #ff8cc8;
     }
   }
 
@@ -290,6 +294,10 @@
 
   .heading-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
   .heading-row h2 { margin: 0; }
+  #panel-word.g-m { color: var(--masc); }
+  #panel-word.g-f { color: var(--fem); }
+  #panel-word.g-m .article, #panel-word.g-f .article { color: inherit; opacity: .65; }
+  #panel-ipa { margin: 0 0 4px; color: var(--muted); }
   .audio-btn {
     width: 32px; height: 32px;
     flex: none;
@@ -345,6 +353,10 @@
   .base-desc { flex: 1; font-size: .8125rem; color: var(--muted); }
   .base-go { color: var(--accent); font-weight: 600; }
   #save-form textarea { min-height: 64px; resize: vertical; }
+  .machine { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .machine h3 { margin-top: 0; }
+  .machine-text { margin: 0; font-size: 1.0625rem; }
+  .machine .hint { margin-top: 6px; font-size: .75rem; }
   #saved-note { border-top: 1px solid var(--border); margin: 20px 0 0; padding-top: 16px; }
 </style>
 </head>
@@ -354,6 +366,8 @@
     <header class="top">
       <h1><a class="home" href="/" title="Home">←</a> Reader</h1>
       <nav class="nav">
+        <a class="review-link" href="/speak">Speak</a>
+        <a class="review-link" href="/lessons">Lessons</a>
         <a class="review-link" href="/library">Library</a>
         <a class="review-link" href="/my-cards">My cards</a>
         <a id="review-link" class="review-link" href="/review">Review</a>
@@ -400,6 +414,7 @@
         </button>
         <button id="panel-audio-slow" class="audio-btn slow" type="button" aria-label="Play slowly" title="Play slowly">🐢</button>
       </div>
+      <p id="panel-ipa" hidden></p>
       <span id="panel-badge" class="badge"></span>
     </div>
     <button id="panel-close" class="icon-btn" type="button" aria-label="Close">×</button>
@@ -722,6 +737,8 @@ async function showWord(word, status, from) {
   const current = (view = { word, status, from, spoken: word });
   stopAudio();
   $("#panel-word").replaceChildren(word);
+  $("#panel-word").className = "";
+  $("#panel-ipa").hidden = true;
   const back = $("#panel-back");
   back.hidden = !from;
   if (from) back.textContent = `← ${from.word}`;
@@ -733,6 +750,8 @@ async function showWord(word, status, from) {
   panel.hidden = false;
   document.body.classList.add("panel-open");
 
+  // Phrases are rarely in the dictionary: start translating while it's checked.
+  if (word.includes(" ") && word.length <= 450 && !lookupCache.get(word)?.definition) fetchTranslation(word).catch(() => {});
   let result = lookupCache.get(word);
   if (!result) {
     try {
@@ -845,13 +864,60 @@ function updatePanelStatus(status, word) {
   );
 }
 
+const translationCache = new Map(); // text -> promise of its translation
+
+function fetchTranslation(text) {
+  if (!translationCache.has(text)) {
+    const request = api(`/api/translate?text=${encodeURIComponent(text)}`).then((r) => r.translation);
+    request.catch(() => translationCache.delete(text)); // retry next time
+    translationCache.set(text, request);
+  }
+  return translationCache.get(text);
+}
+
+// Phrases and sentences the dictionary doesn't have get a machine translation, which also
+// fills the Translation box (unless you've typed something there yourself).
+function machineTranslation(word) {
+  const current = view;
+  const text = el("p", { className: "machine-text", textContent: "Translating…" });
+  const box = el("div", { className: "machine" },
+    el("h3", { textContent: "Translation" }),
+    text,
+    el("p", { className: "hint", textContent: "Machine translation (MyMemory), so it may be imperfect." }),
+  );
+  (async () => {
+    let translation;
+    try {
+      translation = await fetchTranslation(word);
+    } catch (err) {
+      if (view !== current) return;
+      text.textContent = `Couldn't translate: ${err.message}`;
+      text.className = "error";
+      return;
+    }
+    if (view !== current) return;
+    text.textContent = translation;
+    text.lang = "en";
+    const input = $("#save-translation");
+    if (!input.value.trim()) input.value = translation;
+  })();
+  return box;
+}
+
 function renderLookup(result) {
   const { word, status } = view;
   const parts = [];
+  const machine = !result.definition && word.length <= 450 && (word.includes(" ") || result.error?.status === 404);
+  if (machine) parts.push(machineTranslation(word));
 
   // No article on inflected forms: "une maisons" would be wrong.
+  if (result.ipa) {
+    $("#panel-ipa").textContent = result.ipa;
+    $("#panel-ipa").hidden = false;
+  }
   if (result.gender && result.definition) {
     $("#panel-word").replaceChildren(el("span", { className: "article", textContent: `${ARTICLES[result.gender]} ` }), word);
+    if (result.gender !== "mf") $("#panel-word").className = `g-${result.gender}`; // blue masculine, pink feminine
     if (result.gender !== "mf") view.spoken = `${ARTICLES[result.gender]} ${word}`; // hear the gender too
   }
 
@@ -859,7 +925,9 @@ function renderLookup(result) {
     parts.push(el("p", {
       className: result.error.status === 404 ? "hint" : "error",
       textContent: result.error.status === 404
-        ? "No dictionary entry found. You can still save it with your own translation."
+        ? machine
+          ? "Not in the dictionary, so this is a machine translation. Check it before saving."
+          : "No dictionary entry found. You can still save it with your own translation."
         : `Couldn't reach the dictionary: ${result.error.message}`,
     }));
   } else {
@@ -894,7 +962,7 @@ function renderLookup(result) {
             el("div", { className: "fr", textContent: ex.french }),
             el("div", { className: "en", textContent: ex.english }),
           );
-          btn.addEventListener("click", () => selectExample(btn, ex.french));
+          btn.addEventListener("click", () => selectExample(btn, ex.french, ex.english));
           return el("li", {}, btn);
         })),
       );
@@ -917,8 +985,9 @@ function renderLookup(result) {
     translation.placeholder = base ? `Tip: save “${base.word}” instead (above)` : "";
     $("#save-gender").value = result.gender ?? "";
     $("#save-example").value = "";
+    selectedExample = null;
     const first = lookupBox.querySelector(".example");
-    if (first) selectExample(first, result.examples[0].french);
+    if (first) selectExample(first, result.examples[0].french, result.examples[0].english);
     $("#save-btn").textContent = `Save “${word}” to Cards`;
     saveForm.hidden = false;
   }
@@ -971,10 +1040,13 @@ function conjugationTables(data, highlight) {
   );
 }
 
-function selectExample(btn, french) {
+let selectedExample = null; // {french, english} of the example picked above, saved with its translation
+
+function selectExample(btn, french, english) {
   lookupBox.querySelectorAll(".example.selected").forEach((b) => b.classList.remove("selected"));
   btn.classList.add("selected");
   $("#save-example").value = french;
+  selectedExample = { french, english };
 }
 
 saveForm.addEventListener("submit", async (e) => {
@@ -993,6 +1065,8 @@ saveForm.addEventListener("submit", async (e) => {
         word: saving.word,
         translation: $("#save-translation").value.trim(),
         example_sentence: $("#save-example").value.trim() || null,
+        // The example's English if it's still the one picked above; otherwise the server looks it up.
+        ...(selectedExample && selectedExample.french === $("#save-example").value.trim() ? { example_translation: selectedExample.english } : {}),
         gender: $("#save-gender").value || null,
       }),
     });

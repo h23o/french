@@ -3,7 +3,7 @@
 
 // Bump to refresh the precached pages; the audio cache is deliberately unversioned
 // so saved audio survives app updates.
-const VERSION = "v3";
+const VERSION = "v5";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
 const AUDIO_CACHE = "tts-audio";
@@ -14,6 +14,9 @@ const SHELL = [
   "/review",
   "/my-cards",
   "/library",
+  "/lessons",
+  "/speak",
+  "/speak.js",
   "/manifest.json",
   "/icons/icon.svg",
   "/icons/icon-192.png",
