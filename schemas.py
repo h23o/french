@@ -207,6 +207,27 @@ class TextSummary(BaseModel):
 # ---- Word bank ----
 
 
+class SentenceItem(BaseModel):
+    card_id: int
+    word: str  # the card the sentence belongs to
+    french: str
+    english: str
+    audio_url: str
+
+
+class SentenceCheck(BaseModel):
+    english: str = Field(min_length=1, max_length=500)
+    reference: str = Field(min_length=1, max_length=500)  # the card's French example
+    answer: str = Field(min_length=1, max_length=500)  # what the learner typed
+
+
+class SentenceCheckResponse(BaseModel):
+    correct: bool
+    corrected: str | None  # their sentence fixed, when it wasn't correct
+    explanation: str | None
+    model: str  # which LLM graded it
+
+
 class CardStatus(BaseModel):
     in_database: bool
     card_id: int | None

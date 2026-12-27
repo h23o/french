@@ -27,6 +27,20 @@ A self-hosted French vocabulary app: read French text, tap words to look them up
 - Grammar drills are always fill-in-the-blank. The back shows the full present-tense table, with the person asked in bold.
 - Keyboard: <kbd>Space</kbd> reveal, <kbd>0</kbd>–<kbd>5</kbd> rate, <kbd>P</kbd> play, <kbd>S</kbd> play slowly.
 
+**Sentences** (`/sentences`)
+- Rounds of 5 example sentences from your cards, about half from words you've studied: you see the English and translate it into French.
+- **✏️ Free answer** (the default): type the whole sentence and press Enter. Any correct translation counts, not just the card's example.
+  - Matching the original (ignoring punctuation and capitals) is instant.
+  - Anything else is graded by the cloud tutor model. A correct alternative wording passes, and the original is shown alongside. A wrong one gets a minimally changed correction and a one-line explanation; fix it and press Enter again, or **Show the original**.
+  - Typing "oe" for "œ" is never a mistake.
+  - Without a cloud key, or when Groq's free rate limit is hit, the page shows the original and you mark your answer yourself. The small local model's verdicts were too unreliable to use.
+- **🧩 Word by word**: a dotted space for each word to come. Each word is checked against the original as you finish it: green when right, amber when only the accents are off, purple if a hint finished it, and red until fixed. Punctuation fills itself in.
+- **💡 Hint** (<kbd>Alt</kbd>+<kbd>H</kbd>) adds the next letter (or, in free answers, the original's next word). **Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>), **Clear** (<kbd>Esc</kbd>), **Restart** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), **Play** (<kbd>Shift</kbd>+<kbd>Enter</kbd>) and **🐢 Slowly**.
+- **🎧 Try listening instead** hides the English and turns it into dictation (always word by word).
+- An accent row is always on screen, and **⌨ Full keyboard** adds an AZERTY layout.
+- **Screening:** at startup, the cloud model checks each card's English and French example pair in batches of 20, and pairs that don't really match ("Do you know that guy?" / "Tu connais ce zinc ?") are left out of Sentences. It's paced to stay inside Groq's free tier (about 8,000 tokens a minute, shared with Speak), so the first pass over a big deck takes around 25 minutes. Only new or changed examples are checked after that. The verdict is stored in the card's `example_check` column.
+- Practice only: it doesn't change your cards' review schedule. Each lesson on the Lessons page has a **✍️ Sentences** button for just that lesson's sentences.
+
 **Lessons** (`/lessons`)
 - **Path:** every lesson in order, like a course. Twelve themed units mix vocabulary and grammar (First words, People & family, Numbers & time, Home & food, Getting around…), followed by "More …" units with the rest of your lessons. The next lesson is highlighted with **START**/**CONTINUE**. A lesson gets a ✓ once every card in it has been studied, and a 👑 once every card is three weeks out. Tap any lesson to start, continue, review or practise it. The units are defined in [app/data/path.json](app/data/path.json).
 - **Vocabulary:** your cards sorted into chapters by part of speech (Nouns, Verbs, Adjectives, Numbers…). Nouns are split into topic lessons (Family, Food & drink, Transport & travel, Home, Time & calendar…), and other chapters into numbered lessons of up to 25, most frequent first.

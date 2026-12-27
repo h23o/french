@@ -257,6 +257,7 @@ function studyButtons(chapter, lesson, s) {
       ? el("a", { className: "btn due", href: studyUrl(chapter, lesson), textContent: `Study ${s.due}` })
       : el("span", { className: "hint", textContent: "Nothing due" }),
     el("a", { className: "btn", href: studyUrl(chapter, lesson, true), title: "Go through every card in the lesson; ratings aren't saved", textContent: "Practice" }),
+    el("a", { className: "btn", href: `/sentences?${new URLSearchParams({ chapter, lesson })}`, title: "Translate this lesson's example sentences into French", textContent: "✍️ Sentences" }),
   ];
 }
 

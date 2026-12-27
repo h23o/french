@@ -1,5 +1,6 @@
 import asyncio
 import json
+import random
 import logging
 import pathlib
 from contextlib import asynccontextmanager
@@ -10,14 +11,14 @@ from urllib.parse import quote
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Path, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from app.services import tts_cache
 from app.services import grammar, tutor
-from app.services.enrichment import apply_card_data, assign_missing_topics, enrich_missing_cards, fetch_card_data, mark_reviewed_cards
+from app.services.enrichment import apply_card_data, assign_missing_topics, enrich_missing_cards, fetch_card_data, mark_reviewed_cards, screen_examples
 from app.services.path import build_path
 from app.services.external_api import ExternalAPIError, fetch_conjugation, fetch_sentence_translation, lookup_word, translate
 from app.services.library import summarize
@@ -28,6 +29,11 @@ from database import Base, add_missing_columns, engine, get_db, utcnow
 from srs import calculate_sm2
 
 
+async def _backfill() -> None:
+    await enrich_missing_cards()
+    await screen_examples()  # needs the example translations filled in first
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -35,7 +41,7 @@ async def lifespan(app: FastAPI):
     assign_missing_topics()
     mark_reviewed_cards()
     # Fetch forms/gender for cards saved before that existed, without delaying startup.
-    backfill = asyncio.create_task(enrich_missing_cards())
+    backfill = asyncio.create_task(_backfill())
     yield
     backfill.cancel()
 
@@ -99,6 +105,61 @@ def speak_script():
     return FileResponse(STATIC_DIR / "speak.js", media_type="text/javascript")
 
 
+@app.get("/sentences", include_in_schema=False)
+def sentences_page():
+    return FileResponse(STATIC_DIR / "sentences.html")
+
+
+@app.get("/sentences.js", include_in_schema=False)
+def sentences_script():
+    return FileResponse(STATIC_DIR / "sentences.js", media_type="text/javascript")
+
+
+# ---- Sentence review ----
+
+
+@app.post("/api/sentences/check", response_model=schemas.SentenceCheckResponse)
+async def check_sentence(payload: schemas.SentenceCheck):
+    """Grade a free-form translation: any correct French counts, not only the card's example."""
+    try:
+        return await tutor.grade_translation(payload.english, payload.reference, payload.answer)
+    except tutor.TutorError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+SENTENCE_WORDS = (2, 14)  # long Tatoeba sentences make tiring drills
+
+
+@app.get("/api/sentences", response_model=list[schemas.SentenceItem])
+def get_sentences(
+    count: int = Query(5, ge=1, le=20),
+    chapter: str | None = None,
+    lesson: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Example sentences from your cards to translate into French: about half from cards you've
+    studied (so the words are familiar), the rest from anywhere in the lesson or deck."""
+    stmt = select(models.Card).where(models.Card.example_sentence.is_not(None), models.Card.example_translation.is_not(None),
+                                     models.Card.example_translation != "",
+                                     # Pairs found too loose to translate (unchecked ones are used meanwhile).
+                                     or_(models.Card.example_check.is_(None), models.Card.example_check != "loose"))
+    if lesson:
+        stmt = stmt.where(models.Card.lesson == lesson)
+        if chapter:
+            stmt = stmt.where(models.Card.chapter == chapter)
+    cards = [c for c in db.scalars(stmt) if SENTENCE_WORDS[0] <= len(c.example_sentence.split()) <= SENTENCE_WORDS[1]]
+    studied = [c for c in cards if c.reviewed_at is not None]
+    picked = random.sample(studied, min(len(studied), (count + 1) // 2))
+    seen_sentences = {c.example_sentence for c in picked}
+    rest = [c for c in cards if c not in picked and c.example_sentence not in seen_sentences]
+    picked += random.sample(rest, min(len(rest), count - len(picked)))
+    random.shuffle(picked)
+    return [
+        {"card_id": c.id, "word": c.word, "french": c.example_sentence, "english": c.example_translation,
+         "audio_url": f"/api/tts/fr?text={quote(c.example_sentence)}"}
+        for c in picked
+    ]
+
+
 @app.post("/cards/", response_model=schemas.CardResponse, status_code=201)
 async def create_card(card: schemas.CardCreate, db: Session = Depends(get_db)):
     db_card = models.Card(**card.model_dump())
@@ -134,6 +195,8 @@ async def update_card(card_id: int, changes: schemas.CardUpdate, db: Session = D
     updates = changes.model_dump(exclude_unset=True)
     if "example_sentence" in updates:
         updates["example_sentence"] = updates["example_sentence"] or None  # "" clears it
+        if updates["example_sentence"] != card.example_sentence:
+            updates["example_check"] = None  # check the new pair
         if updates["example_sentence"] != card.example_sentence and "example_translation" not in updates:
             # The old translation belongs to the old sentence; look the new one up.
             updates["example_translation"] = (

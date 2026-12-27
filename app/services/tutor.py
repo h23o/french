@@ -186,15 +186,17 @@ def _reasoning_effort(model: str) -> str | None:
     return None
 
 
-def _request(endpoint: Endpoint, messages: list[dict]) -> dict:
-    body = {"model": endpoint.model, "messages": messages, "temperature": 0.6, "max_tokens": MAX_TOKENS}
+def _request(endpoint: Endpoint, messages: list[dict], schema: dict = REPLY_SCHEMA, max_tokens: int = MAX_TOKENS,
+             effort: str | None = None) -> dict:
+    body = {"model": endpoint.model, "messages": messages, "temperature": 0.6 if schema is REPLY_SCHEMA else 0.1,
+            "max_tokens": max_tokens}
     # Groq: plain JSON mode. Gemini only documents schema-based output, and the small local model
     # drops keys in plain JSON mode, so both get the schema.
     if endpoint.is_ollama or endpoint.provider == "Gemini":
-        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "tutor_reply", "schema": REPLY_SCHEMA}}
+        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
     else:
         body["response_format"] = {"type": "json_object"}
-    effort = _reasoning_effort(endpoint.model)
+    effort = effort or _reasoning_effort(endpoint.model)
     if endpoint.is_ollama:
         body["keep_alive"] = KEEP_ALIVE
         if effort == "none" and "qwen3" in endpoint.model.lower():
@@ -205,17 +207,19 @@ def _request(endpoint: Endpoint, messages: list[dict]) -> dict:
     return body
 
 
-async def _chat(endpoint: Endpoint, messages: list[dict]) -> str:
+async def _chat(endpoint: Endpoint, messages: list[dict], schema: dict = REPLY_SCHEMA, max_tokens: int = MAX_TOKENS,
+                timeout: float | None = None, effort: str | None = None) -> str:
     headers = {"Authorization": f"Bearer {endpoint.key}"} if endpoint.key else {}
     url = f"{endpoint.base.rstrip('/')}/chat/completions"
+    timeout = timeout or endpoint.timeout
     try:
-        async with asyncio.timeout(endpoint.timeout):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(endpoint.timeout, connect=3.0), headers=headers) as client:
-                resp = await client.post(url, json=_request(endpoint, messages))
+        async with asyncio.timeout(timeout):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=3.0), headers=headers) as client:
+                resp = await client.post(url, json=_request(endpoint, messages, schema, max_tokens, effort))
                 resp.raise_for_status()
                 return resp.json()["choices"][0]["message"]["content"] or ""
     except TimeoutError as exc:
-        raise TutorError(f"{endpoint.label} took longer than {endpoint.timeout:.0f} s") from exc
+        raise TutorError(f"{endpoint.label} took longer than {timeout:.0f} s") from exc
     except httpx.ConnectError as exc:
         hint = f" Is Ollama running? Try: ollama serve, then ollama pull {endpoint.model}" if endpoint.is_ollama else ""
         raise TutorError(f"Can't reach {endpoint.provider} at {endpoint.base}.{hint}") from exc
@@ -370,3 +374,102 @@ async def reply(level: str, vocab: list[dict], history: list[dict], evaluation: 
                 "correction and explanation_en are null. Continue the conversation.")
         return await _ask(_messages(level, vocab, history, turn))
     return await _ask(_messages(level, vocab, history, f'Learner said: "{said}"'), said)
+
+
+# ---- Sentence translation checks ----
+
+GRADE_SCHEMA = {
+    "type": "object",
+    "properties": {"correct": {"type": "boolean"}, "corrected": NULLABLE, "explanation_en": NULLABLE},
+    "required": ["correct", "corrected", "explanation_en"],
+}
+SCREEN_SCHEMA = {
+    "type": "object",
+    "properties": {"results": {"type": "array", "items": {
+        "type": "object", "properties": {"id": {"type": "integer"}, "ok": {"type": "boolean"}}, "required": ["id", "ok"]}}},
+    "required": ["results"],
+}
+
+
+def _json(raw: str) -> dict:
+    match = re.search(r"\{.*\}", raw, re.DOTALL)
+    try:
+        data = json.loads(match.group(0)) if match else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise TutorError("The LLM didn't return JSON")
+    return data
+
+
+def _with_ligatures(answer: str, reference: str) -> str:
+    """ "soeur" -> "sœur" where the reference spells it with the ligature, so typing oe isn't an error."""
+    ref_words = {w.lower() for w in re.findall(r"[\w'’-]+", reference) + re.findall(r"\w+", reference)}
+    def fix(m):
+        word = m.group(0)
+        for plain, lig in (("oe", "œ"), ("ae", "æ"), ("Oe", "Œ")):
+            joined = word.replace(plain, lig)
+            if joined != word and joined.lower() in ref_words:
+                return joined
+        return word
+    return re.sub(r"[\w'’-]+", fix, answer)
+
+
+async def grade_translation(english: str, reference: str, answer: str) -> dict:
+    """Is the learner's French a correct translation of the English? Any natural wording counts,
+    not just the reference. Returns correct, corrected (their sentence fixed, or None), explanation.
+
+    Cloud model only: the small local model's verdicts were wrong too often to be worth showing.
+    Raises TutorError when it can't be asked, so the page can let you judge for yourself."""
+    if PRIMARY.is_ollama:
+        raise TutorError("Checking other wordings needs a cloud model (set GROQ_API_KEY or GEMINI_API_KEY)")
+    answer = _with_ligatures(answer, reference)
+    messages = [
+        {"role": "system", "content": """You grade a learner's French translation of an English sentence.
+Judge against the meaning of the English, not the reference. The reference is just one possible
+translation, and it may be loose or old-fashioned. Any natural French with the same meaning is correct:
+other word choices, word order, tu/vous, synonyms, or a different idiom (for slang or idioms, any natural
+French equivalent counts). When in doubt about wording, accept it.
+
+Reply with a JSON object only:
+  "correct": true if the learner's French is grammatical and means the same as the English. Ignore
+     punctuation, capital letters and missing hyphens. Missing or wrong accents make it incorrect.
+  "corrected": null if correct. Otherwise the learner's sentence fixed with as few changes as possible
+     (keep their wording when it's valid), not just the reference.
+  "explanation_en": null if correct. Otherwise one short sentence in English naming the mistake."""},
+        {"role": "user", "content": f'English: "{english}"\nReference: "{reference}"\nLearner: "{answer}"'},
+    ]
+    for attempt in range(2):
+        try:
+            # gpt-oss judged hyphens and wording more sensibly at medium effort, in about the same time.
+            effort = "medium" if "gpt-oss" in PRIMARY.model.lower() and "TUTOR_REASONING_EFFORT" not in os.environ else None
+            data = _json(await _chat(PRIMARY, messages, GRADE_SCHEMA, max_tokens=1000, effort=effort))
+            break
+        except TutorError as exc:
+            logger.warning("Grading with %s failed: %s", PRIMARY.label, exc)
+            if attempt == 1:
+                raise
+            await asyncio.sleep(2.0)  # a blip or a per-minute limit: one short wait
+    correct = bool(data.get("correct"))
+    return {"correct": correct, "corrected": None if correct else _null(data.get("corrected")),
+            "explanation": None if correct else _null(data.get("explanation_en")), "model": PRIMARY.label}
+
+
+async def screen_pairs(pairs: list[tuple[int, str, str]]) -> dict[int, bool]:
+    """Which (id, english, french) pairs are faithful translations? Cloud model only: the small
+    local model isn't reliable enough to judge. Raises TutorError if it can't be asked."""
+    if PRIMARY.is_ollama:
+        raise TutorError("Screening needs a cloud model (set GROQ_API_KEY or GEMINI_API_KEY)")
+    listing = "\n".join(f'{i}. EN: "{en}" | FR: "{fr}"' for i, en, fr in pairs)
+    messages = [
+        {"role": "system", "content": """You check English-French sentence pairs used in a translation exercise,
+where a learner sees the English and must produce the French. For each pair, "ok" is true if the French
+is a faithful, natural translation of the English: a learner who understood the English could reasonably
+arrive at it. "ok" is false if the meaning differs, the French adds or drops information, an idiom is
+rendered so loosely that the English doesn't lead to it, or either side is broken.
+Reply with a JSON object only: {"results": [{"id": <number>, "ok": <true|false>}, ...]}, one entry per pair."""},
+        {"role": "user", "content": listing},
+    ]
+    data = _json(await _chat(PRIMARY, messages, SCREEN_SCHEMA, max_tokens=60 * len(pairs) + 800, timeout=60))
+    ids = {i for i, _, _ in pairs}
+    return {int(r["id"]): bool(r["ok"]) for r in data.get("results", []) if isinstance(r, dict) and r.get("id") in ids}

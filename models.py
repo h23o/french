@@ -25,6 +25,9 @@ class Card(Base):
     # NULL means not fetched yet; "" means none was found.
     ipa: Mapped[str | None] = mapped_column(String, nullable=True)
     example_translation: Mapped[str | None] = mapped_column(String, nullable=True)
+    # "ok" or "loose": whether the example's English and French match closely enough for the
+    # Sentences exercise. NULL until checked (see enrichment.screen_examples).
+    example_check: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Where the card sits on the Lessons page ("Nouns" › "Food & drink"), see app/services/topics.py.
     chapter: Mapped[str | None] = mapped_column(String, nullable=True)

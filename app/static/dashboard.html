@@ -108,7 +108,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
   .sync-note { margin: 8px 0 0; font-size: .8125rem; opacity: .85; }
 
   /* ---- Go to ---- */
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   .tile {
     display: grid;
     gap: 2px;
@@ -176,6 +176,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
     <nav class="tiles">
       <a class="tile" href="/read"><span class="tile-icon" aria-hidden="true">📖</span><span class="tile-name">Reader</span><span class="tile-desc">Paste a text, tap words to look them up and save them</span></a>
       <a class="tile" href="/review"><span class="tile-icon" aria-hidden="true">🔁</span><span class="tile-name">Review</span><span id="tile-review" class="tile-desc">Flashcards, spaced out so they stick</span></a>
+      <a class="tile" href="/sentences"><span class="tile-icon" aria-hidden="true">✍️</span><span class="tile-name">Sentences</span><span class="tile-desc">Translate sentences into French, word by word</span></a>
       <a class="tile" href="/speak"><span class="tile-icon" aria-hidden="true">🎙️</span><span class="tile-name">Speak</span><span class="tile-desc">Talk with a tutor and check your pronunciation</span></a>
       <a class="tile" href="/lessons"><span class="tile-icon" aria-hidden="true">🎓</span><span class="tile-name">Lessons</span><span class="tile-desc">Your cards by topic, plus grammar drills</span></a>
       <a class="tile" href="/my-cards"><span class="tile-icon" aria-hidden="true">🗂️</span><span class="tile-name">My cards</span><span id="tile-cards" class="tile-desc">Browse and edit everything you've saved</span></a>

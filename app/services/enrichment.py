@@ -119,3 +119,54 @@ async def enrich_missing_cards() -> None:
 
     await _run(pending, word_data)
     await _run(examples, example_translation)
+
+
+SCREEN_BATCH = 20  # pairs per request: few requests, well inside the free tier's daily token limit
+# Groq's free tier allows about 8,000 tokens a minute, shared with the Speak tutor and answer checks;
+# a batch uses ~2,500, so one batch every 30 s leaves room for both.
+SCREEN_PAUSE = 30.0
+SCREEN_RETRIES = 5
+
+
+async def screen_examples(limit: int | None = None) -> tuple[int, int]:
+    """Mark each card's example as "ok" or "loose" for the Sentences exercise, using the cloud
+    tutor model. Only unchecked examples are sent, so this picks up where it stopped.
+    Returns (checked, loose)."""
+    from app.services import tutor
+
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(Card.id, Card.example_translation, Card.example_sentence)
+            .where(Card.example_check.is_(None), Card.example_sentence.is_not(None),
+                   Card.example_translation.is_not(None), Card.example_translation != "")
+        ).all()
+    rows = rows[:limit] if limit else rows
+    checked = loose = 0
+    for start in range(0, len(rows), SCREEN_BATCH):
+        batch = [(i, en, fr) for i, en, fr in rows[start : start + SCREEN_BATCH]]
+        verdicts = None
+        for attempt in range(SCREEN_RETRIES):
+            try:
+                verdicts = await tutor.screen_pairs(batch)
+                break
+            except tutor.TutorError as exc:
+                if "429" not in str(exc) and "longer than" not in str(exc):
+                    logger.info("Stopped screening example sentences: %s", exc)
+                    return checked, loose
+                await asyncio.sleep(SCREEN_PAUSE * (attempt + 1))  # rate limited: wait it out
+        if verdicts is None:
+            logger.info("Stopped screening example sentences: still rate limited")
+            break
+        with SessionLocal() as db:
+            for card_id, english, french in batch:
+                card = db.get(Card, card_id)
+                # Skip cards whose example changed meanwhile.
+                if card_id in verdicts and card and card.example_sentence == french and card.example_translation == english:
+                    card.example_check = "ok" if verdicts[card_id] else "loose"
+                    checked += 1
+                    loose += not verdicts[card_id]
+            db.commit()
+        await asyncio.sleep(SCREEN_PAUSE)
+    if checked:
+        logger.info("Screened %d example sentences, %d too loose for the Sentences exercise", checked, loose)
+    return checked, loose
